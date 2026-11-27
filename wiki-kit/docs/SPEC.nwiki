@@ -11,6 +11,7 @@
 <!-- 테이블 -->
 /*
     1) 타입 선언
+    // Table 에 display 없음. 칸 안 배치는 Box / Grid.
     <Table width=LayoutLength align=TableAlignment.center borderColor=HexColor(light="#FFFFFF" dark="#1C1D1F") bgColor=HexColor></Table>
 
     2) 풀어서 쓰기
@@ -304,11 +305,19 @@
         <Image fileName="인스타그램 아이콘.svg" width=LayoutLength(20) />
     </Link>
 
+    5) 링크 전체 볼드 (셀프링크 안전 — K-POP 틀형 `'''[[…]]'''`)
+    <Link toDocument="K-POP" weight=.bold>
+        <Text text="K-POP" color=HexColor(light="#000" dark="#000") />
+    </Link>
+    → '''[[K-POP|{{{#000,#000 K-POP}}}]]'''
+    // Text weight=.bold 는 라벨 안 '''…''' → include 시 이중 굵기. 틀 헤더는 Link weight 사용.
+
     ---
     속성
     - toDocument: String?   위키 문서명. ./ · ../ 는 document() 기준 상대.
     - toExternal: String?   http(s) URL.
     - label: String?        표시가 대상과 다를 때만. 생략 시 [[대상]].
+    - weight: TextWeight?   .bold → 링크 전체 `'''[[…]]'''`. .regular/생략 → 래핑 없음.
     - children: Text | Image  표시 라벨. (인라인 서식 Text는 추후 확장)
 
     검증
@@ -317,11 +326,13 @@
     - children이 있으면 Text | Image 외 금지.
     - toExternal은 http:// 또는 https:// 로 시작.
     - ./ · ../ 사용 시 document() 필수. ../ 는 부모 세그먼트 필요.
+    - weight는 .bold / .regular 만.
 
     빌드
     - 대상 = resolve(toDocument) ?? toExternal
     - 표시 = children 렌더 결과 ?? label ?? (없으면 대상만으로 [[대상]])
     - 출력 = 표시 있음 ? "[[\(대상)|\(표시)]]" : "[[\(대상)]]"
+    - weight=.bold 이면 그 전체를 '''…''' 로 감쌈
 */
 
 
@@ -499,6 +510,22 @@
     - 2차 설탕(추후): <Divider /> → 얇은 가로 border Box.
 */
 
+<!-- Grid -->
+/*
+    위키: {{{#!wiki style="display: grid; grid-template-columns: repeat(C, 1fr); …"}}}
+    표(Table)는 셸·데이터용. 여러 항목 격자 배치는 칸 안 Grid (또는 Box flex).
+
+    <Grid columns=3 rows=2 gap=8>
+      …  <!-- (0,0) (1,0) (2,0) 다음 줄 (0,1) … 가로줄 먼저 채움 -->
+    </Grid>
+
+    - columns / rows: Int ≥ 1 (필수)
+    - gap: Float|LayoutLength? (Box와 동일)
+    - 배치: 자식 문서 순서, 행 우선 (grid-auto-flow: row). 세로 먼저 채우지 않음.
+    - 자식 수 > columns×rows → 빌드 에러. 미달은 빈 칸 허용.
+    - Table 직속 금지 — TableColumn / Box / Folding 안 등에 둔다.
+*/
+
 <!-- Folding -->
 /*
     위키: {{{#!folding [ title ] … }}}
@@ -630,19 +657,25 @@
       case detail(String)                     // → 문서명
       case discussion(String)                 // → 토론사유
       case spoilerPreview(String, String)     // → 작품명, 화수
-      case disambiguation(String...)
-      case consensus(String...)
+      case disambiguation(String...)          // → (설명, 문서명) 쌍 반복 → 설명N, 문서명N
+      case consensus(String...)               // → 합의사항N
     }
     - adult = 틀:선정성 (구어 19금). 틀:19금 아님.
     - 정본: includeFrame(.discussion("표제어"))
     - 허용: includeFrame(.discussion "표제어")  (동등)
     - 연관값은 가변 위치 인자. [] 로 감싸지 않음.
+    - disambiguation: 짝수 개 문자열. (설명1, 문서명1, 설명2, 문서명2, …). 홀수면 빌드 에러.
 
     includeFrame(.adult)
     includeFrame(.parentDocument("김마리(가수)"))
     includeFrame(.relatedDocuments("음반 목록" "공연 목록"))
     includeFrame(.spoiler)
     includeFrame("김마리(가수)")
+    includeFrame(.disambiguation(
+      "동명의 보이그룹" "K-POP(아이돌)"
+      "트래비스 스캇의 동명의 싱글" "K-POP(Travis Scott)"
+      "영미권에서 사용되는 약물의 속어" "케타민"
+    ))
 
     →
     [include(틀:선정성)]
@@ -650,6 +683,7 @@
     [include(틀:관련 문서, 문서명1=음반 목록, 문서명2=공연 목록)]
     [include(틀:스포일러)]
     [include(틀:김마리(가수))]
+    [include(틀:다른 뜻, 설명1=동명의 보이그룹, 문서명1=K-POP(아이돌), 설명2=트래비스 스캇의 동명의 싱글, 문서명2=K-POP(Travis Scott), 설명3=영미권에서 사용되는 약물의 속어, 문서명3=케타민)]
 
     작성 스타일
     - document / frame / category / include / includeFrame / import 는 top-level 한 줄에 하나.

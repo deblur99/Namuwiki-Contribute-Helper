@@ -30,6 +30,7 @@ description: >-
 | `Link` | `<Link toDocument="$1" />` (택1: toDocument\|toExternal) |
 | `Image` | `<Image fileName="$1" />` (택1: fileName\|src) |
 | `Folding` | `<Folding title="$1">…</Folding>` |
+| `Grid` | `<Grid columns=3 rows=2 gap=8>…</Grid>` (가로줄 먼저) |
 
 ## 프로젝트·빈 도화지
 
@@ -90,6 +91,7 @@ props {
 | 접기 | `<Folding title>` | `{{{#!folding [ title ]` |
 | 인용 | `<Quote>` | 줄 앞 `> ` |
 | wiki style 박스 | `<Box …>` | `{{{#!wiki style="…"` |
+| CSS grid | `<Grid columns rows gap?>` | `display: grid; … auto-flow: row` |
 
 - Heading **등급 = 중첩 깊이** (`level=` 금지). 루트=`==`(2). `collapsed=true` → `=# #=`.
 - `toDocument="./하위"` → `document명/하위`. 리터럴 `./`는 `"\\./…"`.
@@ -97,14 +99,15 @@ props {
 
 ## 허용 태그 (catalog)
 
-`Table` `TableRow` `TableColumn` `Text` `TitleText` `Image` `Link` `Comment` `Space` `br` `Box` `Folding` `Heading` `Quote` `Badge` + import된 컴포넌트
+`Table` `TableRow` `TableColumn` `Text` `TitleText` `Image` `Link` `Comment` `Space` `br` `Box` `Grid` `Folding` `Heading` `Quote` `Badge` + import된 컴포넌트
 
 | nwiki | raw 요지 |
 |-------|----------|
-| `Table` / Row / Column | `\|\|` 표. Row 직속은 Column만 |
+| `Table` / Row / Column | `\|\|` 표. display 없음. Row 직속은 Column만. 격자 배치는 칸 안 Grid/Box |
 | `Text` / `TitleText` | 본문 / `{{{+1 '''…'''}}}`. `weight`/`decoration`/`color` |
-| `Link` / `Image` | `[[문서]]` / `[[파일:…]]` |
+| `Link` / `Image` | `[[문서]]` / `[[파일:…]]`. Link `weight=.bold` → `'''[[…]]'''` (라벨 Text weight와 다름) |
 | `Box` | `#!wiki style` 레이아웃. 기본 flex+column·`gap`. 글자색은 자식에 |
+| `Grid` | `#!wiki` CSS grid. `columns`×`rows`·`gap`. 자식은 가로줄 먼저 채움 |
 | `Comment` | `##` 접미 |
 
 ## 값·타입 치트

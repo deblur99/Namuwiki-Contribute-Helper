@@ -116,11 +116,17 @@ def resolve_imports(
     for el in doc.template:
         if el.name in imports:
             stmt = imports[el.name]
-            comp = load_component(el.name, stmt)
-            props = _bind_component_props(comp.prop_decls, el)
+            site = el.tag_start
+            try:
+                comp = load_component(el.name, stmt)
+                props = _bind_component_props(comp.prop_decls, el)
+            except NwikiError as e:
+                raise _remap_to_call_site(e, el) from e
             merged_ns = {**namespaces, **comp.data_namespaces}
             merged_assets = {**assets, **comp.asset_bindings}
             tree = deepcopy(comp.template)
+            if site is not None:
+                _stamp_diag_site(tree, site)
             for node in tree:
                 _apply_bindings(node, props, merged_ns, merged_assets)
             out.template.extend(tree)
@@ -150,14 +156,43 @@ def _bind_component_props(
     for k in props:
         if k not in decls:
             raise NwikiError(
-                f"unknown prop {k!r} on <{el.name}> (not in props {{ }})"
+                f"unknown prop {k!r} on <{el.name}> (not in props {{ }})",
+                index=el.tag_start,
             )
     for name, decl in decls.items():
         if not decl.optional and name not in props:
             raise NwikiError(
-                f"missing required prop {name!r} on <{el.name}>"
+                f"missing required prop {name!r} on <{el.name}>",
+                index=el.tag_start,
             )
     return props
+
+
+def _bare_message(err: NwikiError) -> str:
+    msg = err.args[0] if err.args else str(err)
+    if isinstance(msg, str) and err.index is not None:
+        suf = f" (at {err.index})"
+        if msg.endswith(suf):
+            return msg[: -len(suf)]
+    return str(msg)
+
+
+def _remap_to_call_site(err: NwikiError, el: Element) -> NwikiError:
+    """Point component load/prop errors at the call-site tag in the parent file."""
+    site = el.tag_start
+    msg = f"<{el.name}>: {_bare_message(err)}"
+    return NwikiError(msg, index=site)
+
+
+def _stamp_diag_site(elements: list[Element], site: int) -> None:
+    """Rewrite diagnostic indices onto the parent call site (component expand)."""
+    for el in elements:
+        el.tag_start = site
+        if el.attr_starts:
+            el.attr_starts = {k: site for k in el.attr_starts}
+        else:
+            el.attr_starts = {"_call": site}
+        _stamp_diag_site(el.children, site)
 
 
 def resolve_document(doc: Document) -> Document:

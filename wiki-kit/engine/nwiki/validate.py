@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .ast import Document, Element, EnumRef, MemberAccess
+from .ast import CallExpr, Document, Element, EnumRef, MemberAccess
 from .docpath import needs_document_context, resolve_to_document
 from .errors import NwikiError
 from .paint import paint_to_wiki
@@ -45,10 +45,10 @@ def _validate_paint_attrs(el: Element) -> None:
         try:
             paint_to_wiki(val)
         except NwikiError as e:
-            raise NwikiError(
-                _bare_message(e),
-                index=el.attr_starts.get(name),
-            ) from e
+            idx = el.attr_starts.get(name)
+            if idx is None:
+                idx = el.tag_start
+            raise NwikiError(_bare_message(e), index=idx) from e
     for ch in el.children:
         _validate_paint_attrs(ch)
 
@@ -125,6 +125,8 @@ def _walk(
                 raise NwikiError(
                     f"{flex_attr} requires display=.flex or .inlineFlex"
                 )
+    if el.name == "Grid":
+        _validate_grid(el)
     if el.name == "Folding":
         title = el.attrs.get("title")
         if not isinstance(title, str) or not title:
@@ -164,6 +166,43 @@ def _check_to_document(path: str, document_name: str | None) -> None:
     resolve_to_document(path, document_name)
 
 
+def _grid_dim(val, attr: str) -> int:
+    if isinstance(val, float) and val.is_integer():
+        n = int(val)
+    elif isinstance(val, int):
+        n = val
+    else:
+        raise NwikiError(f"Grid.{attr} must be a positive integer")
+    if n < 1:
+        raise NwikiError(f"Grid.{attr} must be >= 1")
+    return n
+
+
+def _validate_grid(el: Element) -> None:
+    cols = _grid_dim(el.attrs.get("columns"), "columns")
+    rows = _grid_dim(el.attrs.get("rows"), "rows")
+    gap = el.attrs.get("gap")
+    if gap is not None and not isinstance(gap, (int, float)):
+        if not (isinstance(gap, CallExpr) and gap.name == "LayoutLength"):
+            raise NwikiError("Grid.gap expected number (px) or LayoutLength")
+    cap = cols * rows
+    n = len(el.children)
+    if n > cap:
+        raise NwikiError(
+            f"Grid has {n} children but capacity is {cols}×{rows}={cap}"
+        )
+
+
+def _enum_attr_name(val) -> str:
+    if isinstance(val, EnumRef):
+        return val.name
+    if isinstance(val, str):
+        return val.lstrip(".")
+    if isinstance(val, MemberAccess) and val.parts:
+        return val.parts[-1]
+    raise NwikiError(f"expected enum, got {type(val).__name__}")
+
+
 def _validate_link_targets(el: Element, document_name: str | None) -> None:
     to_doc = el.attrs.get("toDocument")
     to_ext = el.attrs.get("toExternal")
@@ -175,6 +214,13 @@ def _validate_link_targets(el: Element, document_name: str | None) -> None:
         _check_to_document(to_doc, document_name)
     if to_ext is not None and not isinstance(to_ext, str):
         raise NwikiError("Link toExternal must be string")
+    weight = el.attrs.get("weight")
+    if weight is not None:
+        wname = _enum_attr_name(weight).lower()
+        if wname not in ("bold", "regular"):
+            raise NwikiError(
+                f"Link weight expected .bold or .regular, got .{wname}"
+            )
 
 
 def _validate_heading(

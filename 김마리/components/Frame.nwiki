@@ -1,7 +1,7 @@
 /*
-Frame — 김마리(가수) 둘러보기 틀
-스펙: wiki-kit/docs/SPEC.nwiki
-사용: includeFrame("김마리(가수)") → [include(틀:김마리(가수))]
+  Frame — 김마리(가수) 둘러보기 틀
+  스펙: wiki-kit/docs/SPEC.nwiki
+  사용: includeFrame("김마리(가수)") → [include(틀:김마리(가수))]
 */
 
 frame("김마리(가수)") /*  document("틀:김마리(가수)") 와 동일 */
@@ -16,7 +16,7 @@ category("김마리(가수)")
   <Table width=LayoutLength(100 .percent) bgColor=HexColor("${DesignSystem.accentColor}")>
     <TableRow>
       <TableColumn alignment=.center>
-        <Link toDocument="김마리(가수)">
+        <Link toDocument="김마리(가수)" weight=.bold>
           <Box display=.flex flexDirection=.row justifyContent=.center alignItems=.center>
             <Image fileName="마도리_로고.png" width=LayoutLength(100) />
             <Box
@@ -27,19 +27,15 @@ category("김마리(가수)")
                 text="김마리"
                 size=.step(1)
                 color=HexColor("${DesignSystem.white}")
-                weight=.bold
               />
               <Text
                 text="관련 문서"
                 size=.step(-1)
-                weight=.bold
                 color=HexColor("${DesignSystem.white}")
               />
             </Box>
           </Box>
-
         </Link>
-
       </TableColumn>
     </TableRow>
 
@@ -65,3 +61,5 @@ category("김마리(가수)")
 
   </Table>
 </template>
+
+

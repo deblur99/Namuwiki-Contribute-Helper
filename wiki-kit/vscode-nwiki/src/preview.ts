@@ -7,6 +7,8 @@ import {
   titleFromSource,
 } from "./docTitle";
 import { findWikiKitRoot, outputPathFor } from "./paths";
+import { buildPreviewImageSrcs } from "./previewImages";
+import { convertDoubleBracketLinks } from "./previewLinks";
 
 let panel: vscode.WebviewPanel | undefined;
 
@@ -42,7 +44,12 @@ export async function showBuildPreview(nwikiFilePath: string): Promise<void> {
   }
 
   const docTitle = resolvePreviewTitle(nwikiFilePath, outPath);
-  const html = wrapPreviewHtml(namuwikiToApproxHtml(raw), outPath, docTitle);
+  const imageSrcs = buildPreviewImageSrcs(nwikiFilePath);
+  const html = wrapPreviewHtml(
+    namuwikiToApproxHtml(raw, imageSrcs),
+    outPath,
+    docTitle
+  );
 
   if (panel) {
     panel.reveal(vscode.ViewColumn.Beside, true);
@@ -299,7 +306,7 @@ function wrapPreviewHtml(
   td.wiki-dual-fg, .wiki-dual-fg { color: var(--wiki-dual-fg-light); }
   html[data-theme="dark"] td.wiki-dual-fg,
   html[data-theme="dark"] .wiki-dual-fg { color: var(--wiki-dual-fg-dark); }
-  img { max-width: 100%; height: auto; }
+  img, img.wiki-file { max-width: 100%; height: auto; vertical-align: middle; }
   blockquote {
     margin: 0.6em 0;
     padding: 0.25em 0.75em;
@@ -557,7 +564,10 @@ function wrapPreviewHtml(
 }
 
 /** Best-effort namuwiki raw → HTML (not pixel-perfect). */
-export function namuwikiToApproxHtml(raw: string): string {
+export function namuwikiToApproxHtml(
+  raw: string,
+  imageSrcByBasename?: Map<string, string>
+): string {
   let s = raw.replace(/\r\n/g, "\n");
   s = convertWikiBlocks(s);
   s = convertTables(s);
@@ -565,7 +575,7 @@ export function namuwikiToApproxHtml(raw: string): string {
   s = convertHeadings(s);
   s = convertQuotes(s);
   s = convertLists(s);
-  s = convertInline(s);
+  s = convertInline(s, imageSrcByBasename);
   // remaining bare newlines → <br> outside block tags is noisy; keep paragraphs
   s = s
     .split(/\n{2,}/)
@@ -970,30 +980,21 @@ function itemsToUlHtml(items: { depth: number; text: string }[]): string {
   return html;
 }
 
-function convertInline(s: string): string {
-  // categories
-  s = s.replace(/\[\[분류:([^\]]+)\]\]/g, (_m, name) => {
-    return `<span class="cat">분류:${escapeHtml(name)}</span>`;
-  });
+function convertInline(
+  s: string,
+  imageSrcByBasename?: Map<string, string>
+): string {
   // include macros
   s = s.replace(/\[include\(([^)]*)\)\]/g, (_m, body) => {
     return `<div class="include">[include(${escapeHtml(body)})]</div>`;
   });
-  // images [[파일:name|width=…]]
-  s = s.replace(/\[\[파일:([^\]|]+)(?:\|[^\]]*)?\]\]/g, (_m, name) => {
-    return `<span class="cat">[파일:${escapeHtml(name)}]</span>`;
-  });
-  // links [[url|label]] or [[doc|label]] or [[doc]]
-  s = s.replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, (_m, href, label) => {
-    const h = String(href);
-    if (/^https?:\/\//.test(h)) {
-      return `<a href="${escapeAttr(h)}">${label}</a>`;
-    }
-    return `<a href="#">${label}</a>`;
-  });
-  s = s.replace(/\[\[([^\]]+)\]\]/g, (_m, doc) => {
-    return `<a href="#">${escapeHtml(doc)}</a>`;
-  });
+  // [[분류:…]] / [[파일:…]] / [[doc|rich label]] — nested + multiline
+  s = convertDoubleBracketLinks(
+    s,
+    imageSrcByBasename,
+    escapeHtml,
+    escapeAttr
+  );
   // footnotes [* …]
   s = s.replace(/\[\*\s*([^\]]*)\]/g, (_m, note) => {
     return `<span class="footnote" title="${escapeAttr(note)}">[*]</span>`;

@@ -181,7 +181,16 @@ except Exception as e:
         message = line.slice(tab + 1).replace(/\s*\(at \d+\)\s*$/, "");
       }
       const text = doc.getText();
-      const startOff = Math.min(Math.max(index, 0), text.length);
+      let startOff = Math.min(Math.max(index, 0), text.length);
+      // Component errors remapped to call site; if index is past EOF / blank, find `<Tag`.
+      if (startOff >= text.length || !/\S/.test(text.slice(startOff, startOff + 1))) {
+        const tag = /<([A-Za-z_][\w]*)>/.exec(message);
+        if (tag) {
+          const re = new RegExp(`<${tag[1]}\\b`);
+          const m = re.exec(text);
+          if (m) startOff = m.index + 1; // tag name start
+        }
+      }
       const endOff = parserDiagnosticEnd(text, startOff);
       const range = new vscode.Range(
         doc.positionAt(startOff),

@@ -101,6 +101,40 @@ class IntroduceGoldenTest(unittest.TestCase):
         )
         render_document(doc_list)
 
+    def test_component_inner_error_points_at_call_site(self) -> None:
+        """Errors inside ProfileTable.nwiki underline <ProfileTable> in the parent."""
+        import tempfile
+        from pathlib import Path
+
+        from engine.nwiki.errors import NwikiError
+        from engine.nwiki.parser import parse_document
+        from engine.nwiki.resolve import resolve_document
+        from engine.nwiki.validate import validate_document
+
+        td = Path(tempfile.mkdtemp())
+        (td / "components").mkdir()
+        (td / "components" / "ProfileTable.nwiki").write_text(
+            "props {\n  name: required\n}\n"
+            "<template>\n"
+            '  <Text text="${props.name}" color=HexColor(light="#fff") />\n'
+            "</template>\n",
+            encoding="utf-8",
+        )
+        parent = (
+            'document("t")\n'
+            'import ProfileTable from "./components/ProfileTable.nwiki"\n'
+            "<template>\n"
+            '  <ProfileTable name="테스트" />\n'
+            "</template>\n"
+        )
+        (td / "index.nwiki").write_text(parent, encoding="utf-8")
+        expect = parent.index("ProfileTable name")  # tag name start
+        doc = parse_document(parent, path=str(td / "index.nwiki"))
+        with self.assertRaises(NwikiError) as cm:
+            validate_document(resolve_document(doc))
+        self.assertEqual(cm.exception.index, expect)
+        self.assertIn("light= and dark=", str(cm.exception))
+
     def test_validate_hexcolor_missing_dark_has_attr_index(self) -> None:
         from engine.nwiki.errors import NwikiError
         from engine.nwiki.parser import parse_document
@@ -223,6 +257,39 @@ class IntroduceGoldenTest(unittest.TestCase):
         )
         self.assertEqual(a, b)
         self.assertIn("[include(틀:토론 중, 토론사유=표제어)]", a)
+
+    def test_disambiguation_pairs(self) -> None:
+        from engine.nwiki.errors import NwikiError
+        from engine.nwiki.parser import parse_document
+        from engine.nwiki.render import render_document
+
+        out = render_document(
+            parse_document(
+                """
+includeFrame(.disambiguation(
+  "동명의 보이그룹" "K-POP(아이돌)"
+  "트래비스 스캇의 동명의 싱글" "K-POP(Travis Scott)"
+  "영미권에서 사용되는 약물의 속어" "케타민"
+))
+<template></template>
+"""
+            )
+        )
+        self.assertEqual(
+            out,
+            "[include(틀:다른 뜻, "
+            "설명1=동명의 보이그룹, 문서명1=K-POP(아이돌), "
+            "설명2=트래비스 스캇의 동명의 싱글, 문서명2=K-POP(Travis Scott), "
+            "설명3=영미권에서 사용되는 약물의 속어, 문서명3=케타민)]",
+        )
+
+        with self.assertRaises(NwikiError) as ctx:
+            render_document(
+                parse_document(
+                    'includeFrame(.disambiguation("설명만"))\n<template></template>\n'
+                )
+            )
+        self.assertIn("even number", str(ctx.exception))
 
     def test_box_header_golden(self) -> None:
         got = build_nwiki(ROOT / "examples" / "box_header.nwiki").rstrip("\n")
@@ -374,6 +441,30 @@ document("김마리(가수)")
         self.assertIn("== [[김마리(가수)/음반 목록|음반]] ==", out)
         self.assertIn("[[김마리(가수)/응원법]]", out)
         self.assertIn("[[김마리(가수)/응원법|응원]]", out)
+
+        bold_link = parse_document(
+            """
+document("김마리(가수)")
+<template>
+  <Link toDocument="김마리(가수)" weight=.bold label="김마리" />
+  <Link toDocument="김마리(가수)" weight=.bold>
+    <Text text="소개" color=HexColor("#fff") />
+  </Link>
+</template>
+"""
+        )
+        validate_document(bold_link)
+        bold_out = render_document(bold_link)
+        self.assertIn("'''[[김마리(가수)|김마리]]'''", bold_out)
+        self.assertIn("'''[[김마리(가수)|{{{#fff 소개}}}]]'''", bold_out)
+        self.assertNotIn("|[[김마리(가수)|'''", bold_out)
+        self.assertNotIn("|'''김마리''']]", bold_out)
+
+        bad_w = parse_document(
+            '<template><Link toDocument="a" weight=.light label="a" /></template>'
+        )
+        with self.assertRaises(NwikiError):
+            validate_document(bad_w)
 
         sub = parse_document(
             """
@@ -650,8 +741,10 @@ document("김마리(가수)/음반 목록")
         self.assertIn("<:>", out)
         self.assertIn("flex-direction: column", out)
         self.assertIn("<bgcolor=#ddd,#222>", out)
-        self.assertIn("{{{#ffffff {{{+1 '''김마리'''}}}}}", out)
-        self.assertIn("{{{#ffffff {{{-1 '''관련 문서'''}}}}}", out)
+        self.assertIn("'''[[김마리(가수)|", out)
+        self.assertIn("{{{#ffffff {{{+1 김마리}}}}}}", out)
+        self.assertIn("{{{#ffffff {{{-1 관련 문서}}}}}}", out)
+        self.assertNotIn("{{{+1 '''김마리'''}}}", out)
 
     def test_frame_sugar_and_design_system_defaults(self) -> None:
         from engine.nwiki.parser import parse_document
@@ -737,6 +830,44 @@ document("김마리(가수)/음반 목록")
         )
         out = render_document(doc)
         self.assertIn("||<:>", out)
+
+    def test_grid_row_major_and_capacity(self) -> None:
+        from engine.nwiki.parser import parse_document
+        from engine.nwiki.render import render_document
+        from engine.nwiki.validate import validate_document
+
+        doc = parse_document(
+            "<template>\n"
+            "  <Grid columns=3 rows=2 gap=8>\n"
+            '    <Text text="A" />\n'
+            '    <Text text="B" />\n'
+            '    <Text text="C" />\n'
+            '    <Text text="D" />\n'
+            "  </Grid>\n"
+            "</template>\n"
+        )
+        validate_document(doc)
+        out = render_document(doc)
+        self.assertIn("display: grid", out)
+        self.assertIn("grid-template-columns: repeat(3, 1fr)", out)
+        self.assertIn("grid-template-rows: repeat(2, auto)", out)
+        self.assertIn("grid-auto-flow: row", out)
+        self.assertIn("gap: 8px", out)
+        # document order A B C D → row0 then row1
+        self.assertLess(out.index("A"), out.index("B"))
+        self.assertLess(out.index("C"), out.index("D"))
+
+        over = parse_document(
+            "<template>\n"
+            "  <Grid columns=1 rows=1>\n"
+            '    <Text text="1" />\n'
+            '    <Text text="2" />\n'
+            "  </Grid>\n"
+            "</template>\n"
+        )
+        with self.assertRaises(NwikiError) as ctx:
+            validate_document(over)
+        self.assertIn("capacity", str(ctx.exception))
 
 
 if __name__ == "__main__":

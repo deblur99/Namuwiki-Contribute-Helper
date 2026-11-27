@@ -12,6 +12,7 @@ export const TAGS = [
   "Space",
   "br",
   "Box",
+  "Grid",
   "Folding",
   "Heading",
   "Quote",
@@ -68,6 +69,7 @@ export const TAG_ATTR_SPEC: Record<string, Record<string, AttrReq>> = {
     toDocument: { kind: "oneOf", group: "linkTarget" },
     toExternal: { kind: "oneOf", group: "linkTarget" },
     label: { kind: "optional" },
+    weight: { kind: "optional" },
   },
   Comment: {
     text: { kind: "optional" },
@@ -99,6 +101,11 @@ export const TAG_ATTR_SPEC: Record<string, Record<string, AttrReq>> = {
       "styleExtra",
     ].map((a) => [a, { kind: "optional" as const }])
   ),
+  Grid: {
+    columns: { kind: "required" },
+    rows: { kind: "required" },
+    gap: { kind: "optional" },
+  },
   Folding: {
     title: { kind: "required" },
   },
@@ -150,7 +157,8 @@ export const ATTR_DOCS: Record<string, string> = {
   nopad: "`true`면 셀 패딩 제거.",
   text: "표시할 문자열 (보간 `${…}` 가능).",
   size: "글자 크기 (`TextSize` / `.step(n)`).",
-  weight: "글자 굵기 (`.bold` / `.regular` 등). `.bold`만 `'''…'''`.",
+  weight:
+    "글자 굵기 (`.bold` / `.regular`). Text→라벨 안 `'''…'''`; Link→링크 전체 `'''[[…]]'''` (셀프링크 안전).",
   decoration:
     "`[TextDecoration]` — `.italic`→`''…''` / `.underline`→`__…__` / `.line-through`→`--…--`. 복수 예: `[.line-through, .italic]`.",
   fileName: "위키 파일명 (업로드된 이미지).",
@@ -173,7 +181,9 @@ export const ATTR_DOCS: Record<string, string> = {
   flexDirection: "flex 방향. flex일 때 생략 시 `.column`. (`.row` / `.column`).",
   justifyContent: "주축 정렬 (flex, `.flexStart` / `.center` / …).",
   alignItems: "교차축 정렬 (flex, `.stretch` / `.center` / …).",
-  gap: "자식 간격 (px 숫자 / `LayoutLength`). flex일 때만.",
+  gap: "자식 간격 (px 숫자 / `LayoutLength`). Box flex 또는 Grid.",
+  columns: "Grid 가로 칸 수 (정수 ≥ 1).",
+  rows: "Grid 세로 줄 수 (정수 ≥ 1).",
   textAlign: "텍스트 정렬 (`.left` / `.center` / `.right` / `.justify`).",
   wordBreak: "줄바꿈 규칙 (`.keepAll` / `.breakAll`).",
   fontSize: "CSS font-size (`TextSize` 등).",
@@ -190,11 +200,13 @@ const TAG_SUMMARIES: Record<string, string> = {
   Text: "인라인/본문 텍스트.",
   TitleText: "강조 제목 텍스트 (`{{{+1 '''…'''}}}`).",
   Image: "파일 이미지.",
-  Link: "문서·외부 링크.",
+  Link: "문서·외부 링크. `weight=.bold` → `'''[[…]]'''` (라벨 Text weight와 다름).",
   Comment: "위키 각주 `[* …]`.",
   Space: "공백 한 칸.",
   br: "`[br]` 줄바꿈.",
   Box: "`{{{#!wiki style}}}` 레이아웃 박스. 기본 flex+column·`gap`. 전경·텍스트 스타일(`color`/`textAlign`/…)은 Text·TitleText 등 자식에.",
+  Grid:
+    "CSS grid (`#!wiki`). columns×rows, gap. 자식은 가로줄 먼저(행 우선).",
   Folding: "`{{{#!folding}}}` 접기.",
   Heading:
     "문단 제목. 루트=`==`, 중첩으로 깊이↑. 있으면 `[목차]`+`[clearfix]` 자동. 링크는 `toDocument`/`toExternal`.",
@@ -321,6 +333,9 @@ export function tagCompletionSnippet(tag: string): string {
     "Badge",
   ].includes(tag);
 
+  if (tag === "Grid") {
+    return `Grid columns=\${1:3} rows=\${2:2} gap=\${3:8}>\n\t$0\n</Grid>`;
+  }
   if (tag === "Folding") {
     return `Folding title="\${1:제목}">\n\t$0\n</Folding>`;
   }

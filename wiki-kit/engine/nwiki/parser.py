@@ -306,6 +306,8 @@ def parse_document(source: str, *, path: str | None = None) -> Document:
 def _rebase_attr_starts(elements: list[Element], offset: int) -> None:
     for el in elements:
         el.attr_starts = {k: v + offset for k, v in el.attr_starts.items()}
+        if el.tag_start is not None:
+            el.tag_start = el.tag_start + offset
         _rebase_attr_starts(el.children, offset)
 
 
@@ -343,6 +345,7 @@ def parse_element(s: str, i: int) -> tuple[Element, int]:
     if i < len(s) and s[i] == "/":
         raise NwikiError("unexpected close tag", index=i)
 
+    name_start = i
     name, i = _parse_tag_name(s, i)
     attrs: dict = {}
     attr_starts: dict[str, int] = {}
@@ -380,6 +383,7 @@ def parse_element(s: str, i: int) -> tuple[Element, int]:
                 children=[],
                 self_closing=True,
                 attr_starts=attr_starts,
+                tag_start=name_start,
             ),
             i + 2,
         )
@@ -394,6 +398,7 @@ def parse_element(s: str, i: int) -> tuple[Element, int]:
                     children=[],
                     self_closing=True,
                     attr_starts=attr_starts,
+                    tag_start=name_start,
                 ),
                 i,
             )
@@ -408,6 +413,7 @@ def parse_element(s: str, i: int) -> tuple[Element, int]:
                 attrs=attrs,
                 children=children,
                 attr_starts=attr_starts,
+                tag_start=name_start,
             ),
             i + len(close),
         )

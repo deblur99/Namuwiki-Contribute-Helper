@@ -74,6 +74,8 @@ def render_element(el: Element, *, table_ctx: dict | None) -> str:
         return "[br]"
     if name == "Box":
         return render_box(el)
+    if name == "Grid":
+        return render_grid(el)
     if name == "Folding":
         return render_folding(el)
     if name == "Heading":
@@ -97,6 +99,35 @@ def render_box(el: Element) -> str:
     if style:
         return '{{{#!wiki style="' + style + '"\n' + body + "\n}}}"
     return "{{{#!wiki\n" + body + "\n}}}"
+
+
+def render_grid(el: Element) -> str:
+    """CSS grid wiki block; children fill row-major (col then next row)."""
+    cols = _grid_dim(el.attrs.get("columns"), "columns")
+    rows = _grid_dim(el.attrs.get("rows"), "rows")
+    decls = [
+        "display: grid",
+        f"grid-template-columns: repeat({cols}, 1fr)",
+        f"grid-template-rows: repeat({rows}, auto)",
+        "grid-auto-flow: row",
+    ]
+    if el.attrs.get("gap") is not None:
+        decls.append(f"gap: {_gap_css(el.attrs['gap'])}")
+    style = "; ".join(decls)
+    body = _render_flow_children(el.children)
+    return '{{{#!wiki style="' + style + '"\n' + body + "\n}}}"
+
+
+def _grid_dim(val, attr: str) -> int:
+    if isinstance(val, float) and val.is_integer():
+        n = int(val)
+    elif isinstance(val, int):
+        n = val
+    else:
+        raise NwikiError(f"Grid.{attr} must be a positive integer")
+    if n < 1:
+        raise NwikiError(f"Grid.{attr} must be >= 1")
+    return n
 
 
 def render_folding(el: Element) -> str:
@@ -683,10 +714,21 @@ def render_link(el: Element) -> str:
     label_attr = el.attrs.get("label")
     if el.children:
         label = render_inline_children(el.children, delimiter=None)
-        return f"[[{target}|{label}]]"
-    if isinstance(label_attr, str):
-        return f"[[{target}|{label_attr}]]"
-    return f"[[{target}]]"
+        out = f"[[{target}|{label}]]"
+    elif isinstance(label_attr, str):
+        out = f"[[{target}|{label_attr}]]"
+    else:
+        out = f"[[{target}]]"
+
+    # Outer '''[[…]]''' — self-link safe (unlike Text weight inside the label).
+    weight = el.attrs.get("weight")
+    if weight is not None:
+        wname = _enum_name(weight).lower()
+        if wname == "bold":
+            out = _wrap_wiki_bold(out)
+        elif wname != "regular":
+            raise NwikiError(f"Link weight expected .bold or .regular, got .{wname}")
+    return out
 
 
 def render_comment(el: Element) -> str:

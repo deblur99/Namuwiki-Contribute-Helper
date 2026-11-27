@@ -39,9 +39,56 @@ export function rangesForWord(
   );
   let m: RegExpExecArray | null;
   while ((m = re.exec(text))) {
+    if (inString(text, m.index) || inComment(text, m.index)) continue;
     out.push({ start: m.index, length: word.length });
   }
   return out;
+}
+
+/**
+ * Whether offset is inside `"…"` or `'…'`.
+ * Skips line/block/HTML comments while scanning.
+ * Import path / attribute values must not get binding colors.
+ */
+export function inString(text: string, offset: number): boolean {
+  let i = 0;
+  let quote: '"' | "'" | null = null;
+  while (i < offset) {
+    const c = text[i];
+    if (quote) {
+      if (c === "\\" && i + 1 < text.length) {
+        i += 2;
+        continue;
+      }
+      if (c === quote) quote = null;
+      i++;
+      continue;
+    }
+    if (c === "/" && text[i + 1] === "/") {
+      i += 2;
+      while (i < offset && text[i] !== "\n") i++;
+      continue;
+    }
+    if (c === "/" && text[i + 1] === "*") {
+      i += 2;
+      while (i < offset && !(text[i] === "*" && text[i + 1] === "/")) i++;
+      if (i < offset) i += 2;
+      continue;
+    }
+    if (c === "<" && text.startsWith("<!--", i)) {
+      i += 4;
+      while (i < offset && !text.startsWith("-->", i)) i++;
+      if (i < offset) i += 3;
+      continue;
+    }
+    if (c === '"' || c === "'") {
+      quote = c;
+      i++;
+      continue;
+    }
+    i++;
+  }
+  return quote !== null;
 }
 
 /** Whether offset is inside a // or /* or <!-- comment (rough). */

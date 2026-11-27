@@ -141,12 +141,27 @@ def build_include_macro(stmt: CallStmt) -> str:
             f"화수={escape_include_value(assoc[1])})]"
         )
 
-    if case in ("disambiguation", "consensus"):
+    if case == "disambiguation":
         if not assoc:
-            raise NwikiError(f".{case} requires at least one string")
-        key = "문서명" if case == "disambiguation" else "합의사항"
+            raise NwikiError(".disambiguation requires at least one (설명, 문서명) pair")
+        if len(assoc) % 2 != 0:
+            raise NwikiError(
+                ".disambiguation requires an even number of strings "
+                "(설명, 문서명, 설명, 문서명, …)"
+            )
+        parts = [wiki_title]
+        for i in range(0, len(assoc), 2):
+            n = i // 2 + 1
+            parts.append(f"설명{n}={escape_include_value(assoc[i])}")
+            parts.append(f"문서명{n}={escape_include_value(assoc[i + 1])}")
+        return "[include(" + ", ".join(parts) + ")]"
+
+    if case == "consensus":
+        if not assoc:
+            raise NwikiError(".consensus requires at least one string")
         parts = [wiki_title] + [
-            f"{key}{i}={escape_include_value(a)}" for i, a in enumerate(assoc, start=1)
+            f"합의사항{i}={escape_include_value(a)}"
+            for i, a in enumerate(assoc, start=1)
         ]
         return "[include(" + ", ".join(parts) + ")]"
 

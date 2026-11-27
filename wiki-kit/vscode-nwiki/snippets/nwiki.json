@@ -249,6 +249,15 @@
     "body": "<Image fileName=\"${1}\" />",
     "description": "Image (택1: fileName | src)"
   },
+  "Grid": {
+    "prefix": "grid",
+    "body": [
+      "<Grid columns=${1:3} rows=${2:2} gap=${3:8}>",
+      "\t$0",
+      "</Grid>"
+    ],
+    "description": "CSS grid (row-major: fill row then next)"
+  },
   "Folding": {
     "prefix": "fold",
     "body": [

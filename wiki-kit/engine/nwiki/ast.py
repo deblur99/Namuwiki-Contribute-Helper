@@ -49,6 +49,8 @@ class Element:
     self_closing: bool = False
     # attr name → absolute source index of value start (for diagnostics)
     attr_starts: dict[str, int] = field(default_factory=dict)
+    # absolute source index of the tag name (right after '<')
+    tag_start: int | None = None
 
 
 @dataclass

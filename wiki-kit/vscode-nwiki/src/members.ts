@@ -139,10 +139,12 @@ export const COMMON_FRAME_MEMBERS: TypeMember[] = [
   {
     name: "disambiguation",
     kind: "enum",
-    insert: '.disambiguation("${1}")',
+    insert:
+      '.disambiguation("${1:설명}" "${2:문서명}" "${3:설명}" "${4:문서명}")',
     dotted: true,
     detail: "틀:다른 뜻",
-    documentation: "`includeFrame(.disambiguation(…))`",
+    documentation:
+      "`includeFrame(.disambiguation(설명 문서명 …))` → `설명N=` + `문서명N=` (짝수 개·공백 구분)",
   },
   {
     name: "discussion",
