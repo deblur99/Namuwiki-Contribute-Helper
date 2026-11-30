@@ -10,6 +10,7 @@ export const RESERVED_TYPES = new Set([
   "LinearGradient",
   "RepeatingLinearGradient",
   "RadialGradient",
+  "ConicGradient",
   "Date",
   "CommonFrame",
 ]);

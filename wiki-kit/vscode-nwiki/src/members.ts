@@ -29,17 +29,20 @@ export const TYPE_DOCS: Record<string, string> = {
     "bare `#222` 리터럴·`.hex(#RGB)` sugar·프리셋(`HexColor.white` / `.black` / `.transparent`) 지원.\n\n" +
     "나무위키는 `#RRGGBBAA` / `#RGBA` 투명 헥스를 지원하지 않는다 → `RgbaColor` / `opacity` / `.transparent` 사용.",
   DesignSystem:
-    '`import DesignSystem from "./data/design-system.json"` 으로 바인딩. ' +
-    "키는 JSON flat string만. template에서 `DesignSystem.key` / `${DesignSystem.key}`. " +
-    "임의 타입·extension·let 선언 없음 (예약 HexColor 등만 호출).",
+    '`import DesignSystem from "./data/design-system.json"` — 색 토큰만. ' +
+    "값: string 또는 `{ \"light\", \"dark\" }`. " +
+    "`secondaryColor` = 보조 글자색(회색). 본문 기본은 미지정(primary). " +
+    "컬렉션은 info.json 등 별도 import + ForEach.",
   LayoutLength:
     "레이아웃 길이. `LayoutLength(n)` 또는 `LayoutLength(n .percent)`.\n\npercent일 때 0…100, point일 때 length > 0.",
   TextSize:
     "텍스트 크기. `TextSize.step(n)` → 위키 `{{{+n}}}` 상대 크기.",
-  Spacing: "CSS margin/padding용 간격. 단일·축·사방 init 지원.",
+  Spacing:
+    "CSS margin/padding. 일부 변만(`top=4`) → longhand만; 미지정 축은 0으로 채우지 않음.",
   Border: "`Border(width=1 style=.solid)` — width 0이면 `border: none`.",
   RgbaColor: "CSS `rgba()` — wiki style / 그라데이션 투명도.",
   LinearGradient: "선형 그라데이션. 방향 enum + 색 스톱.",
+  ConicGradient: "원뿔 그라데이션. from·atX·atY + ColorStop(at=deg).",
   ColorStop: "그라데이션 스톱. `ColorStop(color at=percent)`.",
   CommonFrame:
     "자주 쓰는 공통 틀 enum. `includeFrame(.case)` / associated-call 지원.\n\n`adult` = 틀:선정성 (구어 19금).",
@@ -255,20 +258,8 @@ export const TYPE_MEMBERS: Record<string, TypeInfo> = {
   DesignSystem: {
     name: "DesignSystem",
     documentation: TYPE_DOCS.DesignSystem,
-    members: [
-      {
-        name: "defaultColor",
-        kind: "prop",
-        insert: "defaultColor",
-        detail: "전경 프리셋 (기본 #222,#ddd)",
-      },
-      {
-        name: "defaultBgColor",
-        kind: "prop",
-        insert: "defaultBgColor",
-        detail: "배경 프리셋 (기본 #ddd,#222)",
-      },
-    ],
+    // Real keys come from JSON via jsonKeyCompletions — no static presets.
+    members: [],
   },
   LayoutLength: {
     name: "LayoutLength",
@@ -326,11 +317,17 @@ export const TYPE_MEMBERS: Record<string, TypeInfo> = {
         detail: "vertical/horizontal",
       },
       {
+        name: "initTop",
+        kind: "init",
+        insert: "Spacing(top=${1:4})",
+        detail: "partial · margin-top only",
+      },
+      {
         name: "initSides",
         kind: "init",
         insert:
           "Spacing(top=${1:0} right=${2:0} bottom=${3:0} left=${4:0})",
-        detail: "top/right/bottom/left",
+        detail: "all four sides",
       },
     ],
   },
@@ -371,6 +368,18 @@ export const TYPE_MEMBERS: Record<string, TypeInfo> = {
         insert:
           'LinearGradient(.toRight HexColor("${1:#FFB9B9}") HexColor("${2:#FFFDBB}"))',
         detail: "direction + stops",
+      },
+    ],
+  },
+  ConicGradient: {
+    name: "ConicGradient",
+    members: [
+      {
+        name: "init",
+        kind: "init",
+        insert:
+          'ConicGradient(from=${1:135} atX=${2:90} atY=${3:75} ColorStop(HexColor("${4:#A1A16A}") at=${5:90}) ColorStop(.transparent at=${6:0}))',
+        detail: "from deg + at% + stops (at=deg)",
       },
     ],
   },

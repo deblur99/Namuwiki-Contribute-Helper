@@ -17,10 +17,9 @@ const DEFAULT_DESIGN_SYSTEM = `{
   "white": "#ffffff",
   "whiteShort": "#fff",
   "black": "#000000",
-  "defaultColor": "#222,#ddd",
-  "defaultBgColor": "#ddd,#222",
-  "defaultColorLight": "#FFFFFF",
-  "defaultColorDark": "#1C1D1F"
+  "defaultColor": { "light": "#222", "dark": "#ddd" },
+  "secondaryColor": { "light": "#8e8e93", "dark": "#98989d" },
+  "defaultBgColor": { "light": "#ddd", "dark": "#222" }
 }
 `;
 

@@ -7,7 +7,7 @@ import {
   TAG_ATTRS,
   TAG_DOCS,
   TAGS,
-  tagCompletionSnippet,
+  tagCompletionVariants,
   VALUE_SNIPPETS,
 } from "./catalog";
 import {
@@ -37,7 +37,11 @@ import {
   importPathCompletions,
   importPathQuery,
 } from "./importPathCompletion";
-import { jsonKeyCompletions, loadJsonNamespaces } from "./jsonData";
+import {
+  jsonKeyCompletions,
+  loadJsonNamespaces,
+  PAINT_ATTRS,
+} from "./jsonData";
 import { designSystemImportPath } from "./docTitle";
 import {
   COMMON_FRAME_MEMBERS,
@@ -108,20 +112,24 @@ export class NwikiCompletionProvider implements vscode.CompletionItemProvider {
     // Prefer tag-scoped prefix for attr/enum; else current line
     const prefix = tagPrefix ?? linePrefix;
 
+    // JSON data keys first (also inside HexColor(DesignSystem.…))
+    const jsonDot =
+      /(?:\$\{)?([A-Za-z_][\w]*)\.\w*$/.exec(linePrefix) ||
+      /(?:\$\{)?([A-Za-z_][\w]*)\.$/.exec(linePrefix);
+    if (jsonDot && jsonNs.has(jsonDot[1])) {
+      return jsonKeyCompletions(jsonNs, jsonDot[1]);
+    }
+    if (jsonDot && jsonDot[1] === "DesignSystem") {
+      // No JSON yet — avoid fake TYPE_MEMBERS presets
+      return [];
+    }
+
     // Inside Spacing(… / Border(… — label value enums (vertical: .auto)
     if (call) {
       const cq = callKwargValueEnumQuery(call);
       if (cq) return enumStringItems(cq.values, cq.afterDot);
       const kw = callKwargCompletions(call);
       if (kw?.length && /[A-Za-z_]$/.test(call.inside)) return kw;
-    }
-
-    // JSON data keys: ${designSystem. / designSystem.
-    const jsonDot =
-      /(?:\$\{)?([A-Za-z_][\w]*)\.\w*$/.exec(linePrefix) ||
-      /(?:\$\{)?([A-Za-z_][\w]*)\.$/.exec(linePrefix);
-    if (jsonDot && jsonNs.has(jsonDot[1])) {
-      return jsonKeyCompletions(jsonNs, jsonDot[1]);
     }
 
     // 1) includeFrame( / include( + `.` → CommonFrame
@@ -134,14 +142,22 @@ export class NwikiCompletionProvider implements vscode.CompletionItemProvider {
     // 3) Type. → init / method / prop / enum
     const typeDot = /([A-Za-z_][\w]*)\.\w*$/.exec(linePrefix);
     if (typeDot && KNOWN_TYPE_NAMES.includes(typeDot[1])) {
+      if (typeDot[1] === "DesignSystem") {
+        return [];
+      }
       const info = TYPE_MEMBERS[typeDot[1]];
-      const members = info.members.filter(
+      let members = info.members.filter(
         (m) =>
           m.kind === "init" ||
           m.kind === "method" ||
           m.kind === "prop" ||
           m.kind === "enum"
       );
+      if (typeDot[1] === "HexColor") {
+        members = members.filter((m) =>
+          ["white", "black", "transparent"].includes(m.name)
+        );
+      }
       return memberItems(members, {
         forTypeDot: typeDot[1],
         replaceDot: true,
@@ -196,21 +212,36 @@ export class NwikiCompletionProvider implements vscode.CompletionItemProvider {
         ...collectImportedTags(document.getText()),
       ]);
       for (const t of tagNames) {
-        const item = new vscode.CompletionItem(
-          t,
-          vscode.CompletionItemKind.Class
-        );
         if (isClose || !TAG_ATTRS[t]) {
+          const item = new vscode.CompletionItem(
+            t,
+            vscode.CompletionItemKind.Class
+          );
           item.insertText = t;
-        } else {
-          item.insertText = new vscode.SnippetString(tagCompletionSnippet(t));
+          const doc =
+            resolveDocsForSymbol(document, t) || TAG_DOCS[t] || undefined;
+          if (doc) {
+            item.documentation = new vscode.MarkdownString(doc);
+          }
+          items.push(item);
+          continue;
         }
         const doc =
           resolveDocsForSymbol(document, t) || TAG_DOCS[t] || undefined;
-        if (doc) {
-          item.documentation = new vscode.MarkdownString(doc);
+        for (const variant of tagCompletionVariants(t)) {
+          const item = new vscode.CompletionItem(
+            variant.label,
+            vscode.CompletionItemKind.Class
+          );
+          item.insertText = new vscode.SnippetString(variant.snippet);
+          if (variant.detail) item.detail = variant.detail;
+          if (variant.filterText) item.filterText = variant.filterText;
+          if (variant.sortText) item.sortText = variant.sortText;
+          if (doc) {
+            item.documentation = new vscode.MarkdownString(doc);
+          }
+          items.push(item);
         }
-        items.push(item);
       }
       return items;
     }
@@ -236,13 +267,33 @@ export class NwikiCompletionProvider implements vscode.CompletionItemProvider {
     }
 
     // After = suggest type constructors / value snippets (not global enum dump)
-    if (/=\s*[\w]*$/.test(prefix) || /=\s*$/.test(prefix)) {
+    if (/=\s*[\w.]*$/.test(prefix) || /=\s*$/.test(prefix)) {
       const again = attrEnumQuery(prefix);
       if (again) {
         items.push(...enumStringItems(again.values, again.afterDot));
       }
       if (openComp === "Image" && /fileName\s*=/.test(prefix)) {
         items.push(...assetBindingCompletions(document));
+      }
+      const paintEq = /([A-Za-z_][\w]*)\s*=\s*[\w.]*$/.exec(prefix);
+      if (
+        paintEq &&
+        PAINT_ATTRS.has(paintEq[1]) &&
+        jsonNs.has("DesignSystem")
+      ) {
+        const dsItem = new vscode.CompletionItem(
+          "DesignSystem.",
+          vscode.CompletionItemKind.Module
+        );
+        dsItem.filterText = "DesignSystem";
+        dsItem.detail = "JSON 색/토큰";
+        dsItem.insertText = "DesignSystem.";
+        dsItem.sortText = "0-DesignSystem";
+        dsItem.command = {
+          command: "editor.action.triggerSuggest",
+          title: "Re-trigger completions",
+        };
+        items.push(dsItem);
       }
       for (const v of VALUE_SNIPPETS) {
         const item = new vscode.CompletionItem(

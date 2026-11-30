@@ -20,6 +20,7 @@ export const CALL_KWARGS: Record<string, string[]> = {
   ColorStop: ["at", "until"],
   LinearGradient: ["direction", "angle"],
   RadialGradient: ["atX", "atY"],
+  ConicGradient: ["from", "atX", "atY"],
 };
 
 /** Enum values after `label:` (or bare `.` for Spacing sides). */

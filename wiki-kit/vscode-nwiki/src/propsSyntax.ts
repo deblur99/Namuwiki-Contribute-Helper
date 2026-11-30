@@ -3,9 +3,10 @@
 export interface PropInfo {
   name: string;
   optional: boolean;
+  kind?: "string" | "list" | "map";
 }
 
-/** Parse `props { name: required, age }` body (order preserved). */
+/** Parse `props { name: required, albumList: map, age }` body (order preserved). */
 export function parsePropsBody(body: string): PropInfo[] {
   const props: PropInfo[] = [];
   for (const raw of splitPropItems(body)) {
@@ -41,10 +42,14 @@ function parsePropItem(raw: string): PropInfo | undefined {
   const name = m[1];
   const marker = m[2];
   if (!marker) {
-    return { name, optional: true };
+    return { name, optional: true, kind: "string" };
   }
-  if (marker === "required" && !m[3]) {
-    return { name, optional: false };
+  if (m[3]) return undefined;
+  if (marker === "required") {
+    return { name, optional: false, kind: "string" };
+  }
+  if (marker === "list" || marker === "map") {
+    return { name, optional: false, kind: marker };
   }
   // Legacy / invalid — skip for IDE; parser diagnoses.
   return undefined;
@@ -58,5 +63,7 @@ export function sortPropsRequiredFirst(props: PropInfo[]): PropInfo[] {
 }
 
 export function formatPropItem(p: PropInfo): string {
-  return p.optional ? p.name : `${p.name}: required`;
+  if (p.optional) return p.name;
+  if (p.kind === "list" || p.kind === "map") return `${p.name}: ${p.kind}`;
+  return `${p.name}: required`;
 }

@@ -8,26 +8,146 @@ const IMPORT_JSON_FROM_RE =
 const IMPORT_JSON_CALL_RE =
   /\bimport\s*\(\s*(?:"([^"]+\.json)"|'([^']+\.json)')\s*\)/gi;
 
-export type JsonNamespaceMap = Map<string, Record<string, string>>;
+const DESIGN_STEMS = new Set([
+  "DesignSystem",
+  "design-system",
+  "designSystem",
+]);
 
-function tryLoadFlatJson(
-  resolved: string
-): Record<string, string> | undefined {
+/** Display string for completion detail. */
+export type JsonTokenDisplay = string;
+
+export type JsonNamespaceMap = Map<string, Record<string, JsonTokenDisplay>>;
+
+const HEX_RE = /^#?[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$/;
+const COLLECTION_MAX_DEPTH = 3;
+
+function isHexColorString(s: string): boolean {
+  return HEX_RE.test(s.trim());
+}
+
+function isDesignNs(ns: string, fileStem?: string): boolean {
+  return DESIGN_STEMS.has(ns) || (!!fileStem && DESIGN_STEMS.has(fileStem));
+}
+
+/** DesignSystem paint entry. */
+export function validateDesignEntry(
+  key: string,
+  v: unknown
+): { ok: true; display: string } | { ok: false; message: string } {
+  if (typeof v === "string") {
+    if (v.includes(",")) {
+      return {
+        ok: false,
+        message: `value for "${key}" must not use CSV dual colors; use {"light","dark"}`,
+      };
+    }
+    return { ok: true, display: v };
+  }
+  if (v && typeof v === "object" && !Array.isArray(v)) {
+    const o = v as Record<string, unknown>;
+    const keys = Object.keys(o);
+    if (keys.length !== 2 || !("light" in o) || !("dark" in o)) {
+      return {
+        ok: false,
+        message: `value for "${key}" color object must have only "light" and "dark"`,
+      };
+    }
+    if (typeof o.light !== "string" || typeof o.dark !== "string") {
+      return {
+        ok: false,
+        message: `value for "${key}": light/dark must be strings`,
+      };
+    }
+    if (!isHexColorString(o.light) || !isHexColorString(o.dark)) {
+      return {
+        ok: false,
+        message: `value for "${key}": light/dark must be #RGB or #RRGGBB`,
+      };
+    }
+    return { ok: true, display: `light=${o.light} dark=${o.dark}` };
+  }
+  return {
+    ok: false,
+    message: `value for "${key}" must be string or {"light","dark"}`,
+  };
+}
+
+/** Info / data JSON: string | list | object (depth ≤ 3). */
+export function validateCollectionEntry(
+  key: string,
+  v: unknown,
+  depth = 0
+): { ok: true; display: string } | { ok: false; message: string } {
+  if (depth > COLLECTION_MAX_DEPTH) {
+    return {
+      ok: false,
+      message: `value for "${key}" nesting deeper than ${COLLECTION_MAX_DEPTH}`,
+    };
+  }
+  if (typeof v === "string") {
+    return { ok: true, display: v };
+  }
+  if (Array.isArray(v)) {
+    for (let i = 0; i < v.length; i++) {
+      const item = v[i];
+      if (typeof item === "string") continue;
+      if (item && typeof item === "object") {
+        const r = validateCollectionEntry(`${key}[${i}]`, item, depth + 1);
+        if (!r.ok) return r;
+        continue;
+      }
+      return {
+        ok: false,
+        message: `value for "${key}[${i}]" must be string, list, or object`,
+      };
+    }
+    return { ok: true, display: `list(${v.length})` };
+  }
+  if (v && typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    for (const [k, child] of Object.entries(o)) {
+      const r = validateCollectionEntry(`${key}.${k}`, child, depth + 1);
+      if (!r.ok) return r;
+    }
+    return { ok: true, display: `map(${Object.keys(o).length})` };
+  }
+  return {
+    ok: false,
+    message: `value for "${key}" must be string, list, or object`,
+  };
+}
+
+/** @deprecated use validateDesignEntry / validateCollectionEntry */
+export function validateJsonEntry(
+  key: string,
+  v: unknown
+): { ok: true; display: string } | { ok: false; message: string } {
+  return validateDesignEntry(key, v);
+}
+
+function tryLoadJson(
+  resolved: string,
+  design: boolean
+): Record<string, JsonTokenDisplay> | undefined {
   try {
     const raw = JSON.parse(fs.readFileSync(resolved, "utf8")) as unknown;
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
-    const flat: Record<string, string> = {};
+    const out: Record<string, JsonTokenDisplay> = {};
     for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-      if (typeof v !== "string") return undefined;
-      flat[k] = v;
+      const r = design
+        ? validateDesignEntry(k, v)
+        : validateCollectionEntry(k, v);
+      if (!r.ok) return undefined;
+      out[k] = r.display;
     }
-    return flat;
+    return out;
   } catch {
     return undefined;
   }
 }
 
-/** Collect JSON import namespaces (binding name or stem → flat strings). */
+/** Collect JSON import namespaces (binding name or stem). */
 export function loadJsonNamespaces(
   document: vscode.TextDocument
 ): JsonNamespaceMap {
@@ -38,7 +158,9 @@ export function loadJsonNamespaces(
   const add = (ns: string, rel: string) => {
     if (out.has(ns)) return;
     const resolved = path.isAbsolute(rel) ? rel : path.resolve(baseDir, rel);
-    const flat = tryLoadFlatJson(resolved);
+    const stem = path.basename(resolved, path.extname(resolved));
+    const design = isDesignNs(ns, stem);
+    const flat = tryLoadJson(resolved, design);
     if (flat) out.set(ns, flat);
   };
 
@@ -78,10 +200,16 @@ export function jsonImportDiagnostics(
   const baseDir = path.dirname(document.uri.fsPath);
   const diags: vscode.Diagnostic[] = [];
 
-  const check = (rel: string, index: number, length: number) => {
+  const check = (
+    rel: string,
+    index: number,
+    length: number,
+    nsHint?: string
+  ) => {
     const resolved = path.isAbsolute(rel) ? rel : path.resolve(baseDir, rel);
-    // Missing path is reported by importPathDiagnostics.
     if (!fs.existsSync(resolved)) return;
+    const stem = path.basename(resolved, path.extname(resolved));
+    const design = isDesignNs(nsHint || stem, stem);
     let message: string | undefined;
     try {
       const raw = JSON.parse(fs.readFileSync(resolved, "utf8")) as unknown;
@@ -91,8 +219,11 @@ export function jsonImportDiagnostics(
         for (const [k, v] of Object.entries(
           raw as Record<string, unknown>
         )) {
-          if (typeof v !== "string") {
-            message = `import from "${rel}": value for "${k}" must be a string`;
+          const r = design
+            ? validateDesignEntry(k, v)
+            : validateCollectionEntry(k, v);
+          if (!r.ok) {
+            message = `import from "${rel}": ${r.message}`;
             break;
           }
         }
@@ -119,8 +250,9 @@ export function jsonImportDiagnostics(
   let m: RegExpExecArray | null;
   IMPORT_JSON_FROM_RE.lastIndex = 0;
   while ((m = IMPORT_JSON_FROM_RE.exec(text))) {
+    const ns = m[1];
     const rel = m[2] || m[3];
-    if (rel) check(rel, m.index, m[0].length);
+    if (rel) check(rel, m.index, m[0].length, ns);
   }
   IMPORT_JSON_CALL_RE.lastIndex = 0;
   while ((m = IMPORT_JSON_CALL_RE.exec(text))) {
@@ -150,3 +282,14 @@ export function jsonKeyCompletions(
     return item;
   });
 }
+
+/** Paint-related attribute names that accept DesignSystem / HexColor. */
+export const PAINT_ATTRS = new Set([
+  "color",
+  "bgColor",
+  "borderColor",
+  "colColor",
+  "colBgColor",
+  "background",
+  "dividerColor",
+]);

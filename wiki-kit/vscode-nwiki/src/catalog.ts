@@ -17,6 +17,7 @@ export const TAGS = [
   "Heading",
   "Quote",
   "Badge",
+  "ForEach",
   "template",
 ] as const;
 
@@ -64,6 +65,7 @@ export const TAG_ATTR_SPEC: Record<string, Record<string, AttrReq>> = {
     src: { kind: "oneOf", group: "imageSrc" },
     width: { kind: "optional" },
     height: { kind: "optional" },
+    border: { kind: "optional" },
   },
   Link: {
     toDocument: { kind: "oneOf", group: "linkTarget" },
@@ -105,6 +107,15 @@ export const TAG_ATTR_SPEC: Record<string, Record<string, AttrReq>> = {
     columns: { kind: "required" },
     rows: { kind: "required" },
     gap: { kind: "optional" },
+    margin: { kind: "optional" },
+    padding: { kind: "optional" },
+    border: { kind: "optional" },
+    borderColor: { kind: "optional" },
+    dividerColor: { kind: "optional" },
+    bgColor: { kind: "optional" },
+    width: { kind: "optional" },
+    align: { kind: "optional" },
+    cellMinWidth: { kind: "optional" },
   },
   Folding: {
     title: { kind: "required" },
@@ -121,6 +132,12 @@ export const TAG_ATTR_SPEC: Record<string, Record<string, AttrReq>> = {
     borderRadius: { kind: "optional" },
     padding: { kind: "optional" },
     color: { kind: "optional" },
+  },
+  ForEach: {
+    in: { kind: "required" },
+    key: { kind: "optional" },
+    value: { kind: "optional" },
+    item: { kind: "optional" },
   },
   script: {},
   template: {},
@@ -146,11 +163,13 @@ export const ATTR_DOCS: Record<string, string> = {
   height: "세로 크기 (`LayoutLength`).",
   maxWidth: "최대 가로 (`LayoutLength` / CSS max-width).",
   minWidth: "최소 가로 (`LayoutLength` / CSS min-width).",
-  align: "표 자체 위치 (`.left` / `.center` / `.right`). 내부 텍스트 정렬 아님.",
+  align: "표·Grid 블록 가로 위치 (`.left` / `.center` / `.right`). 내부 텍스트 정렬 아님.",
   alignment: "셀·텍스트 정렬 (TableColumn `<:>` / Text 등).",
-  borderColor: "표 테두리 색 (`HexColor`).",
+  borderColor: "표 `tablebordercolor` 또는 Grid 바깥 `border-color`.",
+  dividerColor: "Grid 칸 사이 구분선 색 (컨테이너 배경 + gap으로 비침).",
   bgColor: "배경색 (`HexColor` / light·dark).",
-  background: "배경 페인트 (`HexColor` / `RgbaColor` / Gradient).",
+  background:
+    "배경 페인트 (`HexColor` / `RgbaColor` / Linear·Radial·ConicGradient / 배열 레이어).",
   color: "전경(글자) 색.",
   delimiter: "칸 구분 기호 제어. 오타 `delimeter` 아님.",
   colSpan: "가로로 합칠 칸 수.",
@@ -169,7 +188,7 @@ export const ATTR_DOCS: Record<string, string> = {
   label: "Link 표시 문구 (대상과 다를 때만).",
   margin: "바깥 여백 (`Spacing`).",
   padding: "안쪽 여백 (`Spacing`).",
-  border: "테두리 일괄 (`Border`).",
+  border: "테두리 일괄 (`Border`). Box·Grid·Image.",
   borderTop: "윗변 테두리 (`Border`).",
   borderRight: "오른변 테두리 (`Border`).",
   borderBottom: "아랫변 테두리 (`Border`).",
@@ -184,6 +203,8 @@ export const ATTR_DOCS: Record<string, string> = {
   gap: "자식 간격 (px 숫자 / `LayoutLength`). Box flex 또는 Grid.",
   columns: "Grid 가로 칸 수 (정수 ≥ 1).",
   rows: "Grid 세로 줄 수 (정수 ≥ 1).",
+  cellMinWidth:
+    "Grid 칸 `min-width`. 좁은 화면에서 inline-block 줄바꿈(1~2열). 보통 썸네일 point.",
   textAlign: "텍스트 정렬 (`.left` / `.center` / `.right` / `.justify`).",
   wordBreak: "줄바꿈 규칙 (`.keepAll` / `.breakAll`).",
   fontSize: "CSS font-size (`TextSize` 등).",
@@ -191,6 +212,10 @@ export const ATTR_DOCS: Record<string, string> = {
   styleExtra: "추가 raw CSS (끝에 이어 붙임).",
   title: "접기·문단 제목 문자열.",
   collapsed: "`true`면 `==# … #==` 접힌 문단.",
+  in: "ForEach 컬렉션 (배열|객체|인라인 `[…]`).",
+  key: "ForEach key/value 모드: 키(또는 배열 인덱스) 바인딩.",
+  value: "ForEach key/value 모드: 값 바인딩.",
+  item: "ForEach 배열 전용: 원소 바인딩 (`key`/`value`와 배타).",
 };
 
 const TAG_SUMMARIES: Record<string, string> = {
@@ -199,19 +224,21 @@ const TAG_SUMMARIES: Record<string, string> = {
   TableColumn: "표 칸.",
   Text: "인라인/본문 텍스트.",
   TitleText: "강조 제목 텍스트 (`{{{+1 '''…'''}}}`).",
-  Image: "파일 이미지.",
+  Image: "파일 이미지. width/height + optional border(`Border`).",
   Link: "문서·외부 링크. `weight=.bold` → `'''[[…]]'''` (라벨 Text weight와 다름).",
   Comment: "위키 각주 `[* …]`.",
   Space: "공백 한 칸.",
   br: "`[br]` 줄바꿈.",
   Box: "`{{{#!wiki style}}}` 레이아웃 박스. 기본 flex+column·`gap`. 전경·텍스트 스타일(`color`/`textAlign`/…)은 Text·TitleText 등 자식에.",
   Grid:
-    "CSS grid (`#!wiki`). columns×rows, gap. 자식은 가로줄 먼저(행 우선).",
+    "격자. cellMinWidth로 좁은 폭 줄바꿈. margin/padding, border, dividerColor+gap, bgColor, width·align.",
   Folding: "`{{{#!folding}}}` 접기.",
   Heading:
     "문단 제목. 루트=`==`, 중첩으로 깊이↑. 있으면 `[목차]`+`[clearfix]` 자동. 링크는 `toDocument`/`toExternal`.",
   Quote: "위키 인용구 (`> …`). 자식: Text·Link·Image·br 등.",
   Badge: "칩 스타일 Box sugar.",
+  ForEach:
+    "컬렉션 순회. in=배열|객체|인라인[]. key+value 또는 배열 전용 item=. map/filter 없음.",
   script: "컴포넌트 props 맵.",
   template: "마크업 루트.",
 };
@@ -230,12 +257,14 @@ export const VALUE_SNIPPETS = [
   "RgbaColor(255 255 255 0.5)",
   "Spacing(12)",
   "Spacing(vertical=5 horizontal=10)",
+  "Spacing(top=4)",
   "Spacing(top=10 horizontal=.auto)",
   "Border(width=1 style=.solid)",
   "Border(width=0)",
   'LinearGradient(.toRight HexColor("#FFB9B9") HexColor("#FFFDBB"))',
   'ColorStop(HexColor("#AFEEEE") at=65)',
   'RadialGradient(.circle atX=50 atY=0 HexColor("#000") ColorStop(.transparent at=30))',
+  'ConicGradient(from=135 atX=90 atY=75 ColorStop(HexColor("#A1A16A") at=90) ColorStop(.transparent at=0))',
   ".step(1)",
   ".step(-2)",
 ];
@@ -308,6 +337,45 @@ export function oneOfGroups(tag: string): Map<string, OneOfGroupInfo> {
   return map;
 }
 
+export type TagCompletionVariant = {
+  /** Completion list label (may include mode suffix). */
+  label: string;
+  /** Snippet body after `<`. */
+  snippet: string;
+  /** Optional detail shown beside the label. */
+  detail?: string;
+  /** filterText so mode suffixes still match the bare tag. */
+  filterText?: string;
+  sortText?: string;
+};
+
+/**
+ * One or more tag-open snippets (ForEach → array / object modes).
+ */
+export function tagCompletionVariants(tag: string): TagCompletionVariant[] {
+  if (tag === "ForEach") {
+    return [
+      {
+        label: "ForEach (array)",
+        detail: "in=… item=…",
+        filterText: "ForEach array item",
+        sortText: "ForEach0",
+        snippet:
+          "ForEach in=${1:collection} item=${2:item}>\n\t$0\n</ForEach>",
+      },
+      {
+        label: "ForEach (object)",
+        detail: "in=… key=… value=…",
+        filterText: "ForEach object key value",
+        sortText: "ForEach1",
+        snippet:
+          "ForEach in=${1:collection} key=${2:key} value=${3:value}>\n\t$0\n</ForEach>",
+      },
+    ];
+  }
+  return [{ label: tag, snippet: tagCompletionSnippet(tag) }];
+}
+
 /**
  * Snippet body after `<` for tag completion.
  * Includes required attrs + one representative per oneOf group.
@@ -341,6 +409,9 @@ export function tagCompletionSnippet(tag: string): string {
   }
   if (tag === "Quote") {
     return `Quote>\n\t$0\n</Quote>`;
+  }
+  if (tag === "ForEach") {
+    return tagCompletionVariants("ForEach")[0]!.snippet;
   }
   if (parts.length === 0) {
     if (selfClosingPreferred || voidish) return `${tag} />`;
