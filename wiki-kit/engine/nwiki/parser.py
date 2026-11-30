@@ -139,11 +139,11 @@ def reject_extension(cleaned: str) -> None:
 
 
 def parse_props_block(cleaned: str) -> dict[str, PropDecl]:
-    """Parse top-level `props { name: required, age }` (values are always String).
+    """Parse top-level `props { name: required, albumList: map, age }`.
 
-    - `name: required` → required
-    - bare `age` → optional
-    - legacy `name: String` / `opt: String?` → error with guidance
+    - `name: required` → required string
+    - `name: list` / `name: map` → required collection
+    - bare `age` → optional string
     """
     blocked = _blocked_ranges(cleaned)
     decls: dict[str, PropDecl] = {}
@@ -159,22 +159,28 @@ def parse_props_block(cleaned: str) -> dict[str, PropDecl]:
             name, i = parse_ident(block, i)
             i = skip_ws(block, i)
             optional = True
+            kind = "string"
             if i < len(block) and block[i] == ":":
                 i += 1
                 i = skip_ws(block, i)
                 if i >= len(block):
                     raise NwikiError(
-                        f"prop {name}: expected 'required' after ':' "
-                        f"(or use bare '{name}' for optional)",
+                        f"prop {name}: expected 'required', 'list', or 'map' "
+                        f"after ':' (or use bare '{name}' for optional)",
                         index=m.start(1) + i,
                     )
                 marker, i = parse_ident(block, i)
                 if marker == "required":
                     optional = False
+                    kind = "string"
+                elif marker in ("list", "map"):
+                    optional = False
+                    kind = marker
                 else:
                     raise NwikiError(
-                        f"prop {name}: use '{name}: required' or bare '{name}' "
-                        f"(values are always String; got {marker!r})",
+                        f"prop {name}: use '{name}: required', "
+                        f"'{name}: list', '{name}: map', or bare '{name}' "
+                        f"(got {marker!r})",
                         index=m.start(1) + i - len(marker),
                     )
                 if i < len(block) and block[i] == "?":
@@ -184,7 +190,7 @@ def parse_props_block(cleaned: str) -> dict[str, PropDecl]:
                     )
             if name in decls:
                 raise NwikiError(f"duplicate prop declaration {name!r}")
-            decls[name] = PropDecl(name=name, optional=optional)
+            decls[name] = PropDecl(name=name, optional=optional, kind=kind)
             i = skip_ws(block, i)
             if i < len(block) and block[i] == ",":
                 i += 1

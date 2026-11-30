@@ -1,0 +1,50 @@
+/*
+  ConicGradient 예제 (typed — {{{#!style}}} / CSS 클래스 없음)
+  백룸 문서의 conic 레이어와 비슷하게 보이도록 background 배열 + styleExtra size.
+*/
+
+<template>
+  <!-- 단일 conic -->
+  <Box
+    width=LayoutLength(200)
+    height=LayoutLength(120)
+    background=ConicGradient(
+      from=135
+      atX=90
+      atY=75
+      ColorStop(HexColor("#A1A16A") at=90)
+      ColorStop(.transparent at=0)
+    )>
+    <Text text="conic" color=HexColor("#fff") />
+  </Box>
+
+  <br />
+
+  <!-- 레이어 축소판 + 타일 크기 -->
+  <Box
+    width=LayoutLength(240)
+    height=LayoutLength(174)
+    background=[
+      ConicGradient(
+        from=135
+        atX=90
+        atY=75
+        ColorStop(HexColor("#A1A16A") at=90)
+        ColorStop(.transparent at=0)
+      ),
+      ConicGradient(
+        from=135
+        atX=90
+        atY=68.75
+        ColorStop(HexColor("#9A9A63") at=90)
+        ColorStop(.transparent at=0)
+      ),
+      LinearGradient(
+        ColorStop(.transparent at=37.5)
+        ColorStop(HexColor("#A1A16A") at=37.5)
+      )
+    ]
+    styleExtra="background-size: 60px 87px">
+    <Text text="layers" color=HexColor("#fff") />
+  </Box>
+</template>

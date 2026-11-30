@@ -102,20 +102,105 @@ def render_box(el: Element) -> str:
 
 
 def render_grid(el: Element) -> str:
-    """CSS grid wiki block; children fill row-major (col then next row)."""
+    """
+    Row-major columns as inline-block boxes with explicit width %.
+
+    namuwiki drops flex/grid/calc, so those cells shrink to content and sit
+    on the left. `display: inline-block; width: ~1/N` is the supported way
+    to take a fraction of the parent (same pattern as image max-width).
+
+    Outer border is the wrapper. Inner lines are wrapper background
+    (dividerColor) showing through cell margins (gap).
+    align sets wrapper text-align, which places the inline-block row.
+    """
     cols = _grid_dim(el.attrs.get("columns"), "columns")
-    rows = _grid_dim(el.attrs.get("rows"), "rows")
-    decls = [
-        "display: grid",
-        f"grid-template-columns: repeat({cols}, 1fr)",
-        f"grid-template-rows: repeat({rows}, auto)",
-        "grid-auto-flow: row",
+    _grid_dim(el.attrs.get("rows"), "rows")
+
+    width_attr = el.attrs.get("width")
+    if width_attr is not None:
+        width_css = _layout_length_css(width_attr)
+    else:
+        width_css = "100%"
+
+    align = el.attrs.get("align")
+    aname = _enum_name(align) if align is not None else "left"
+    if aname not in ("left", "center", "right"):
+        raise NwikiError(f"unknown Grid align .{aname}")
+
+    wrap = [
+        "display: block",
+        f"width: {width_css}",
+        "box-sizing: border-box",
+        f"text-align: {aname}",
     ]
-    if el.attrs.get("gap") is not None:
-        decls.append(f"gap: {_gap_css(el.attrs['gap'])}")
-    style = "; ".join(decls)
-    body = _render_flow_children(el.children)
-    return '{{{#!wiki style="' + style + '"\n' + body + "\n}}}"
+    if el.attrs.get("margin") is not None:
+        for prop, value in _spacing_decls("margin", el.attrs["margin"]):
+            wrap.append(f"{prop}: {value}")
+    if el.attrs.get("padding") is not None:
+        for prop, value in _spacing_decls("padding", el.attrs["padding"]):
+            wrap.append(f"{prop}: {value}")
+    if el.attrs.get("border") is not None:
+        wrap.append(f"border: {_border_css(el.attrs['border'])}")
+        if el.attrs.get("borderColor") is not None:
+            wrap.append(
+                f"border-color: {_paint_css(el.attrs['borderColor'], lower=True)}"
+            )
+    elif el.attrs.get("borderColor") is not None:
+        wrap.append(
+            f"border: 1px solid {_paint_css(el.attrs['borderColor'], lower=True)}"
+        )
+    if el.attrs.get("dividerColor") is not None:
+        wrap.append(
+            "background-color: "
+            + _paint_css(el.attrs["dividerColor"], lower=True)
+        )
+
+    gap_attr = el.attrs.get("gap")
+    cell_gap_css = None
+    if gap_attr is not None:
+        gap_css = _gap_css(gap_attr)
+        if gap_css.endswith("px"):
+            try:
+                half = float(gap_css[:-2]) / 2
+                half_s = str(int(half)) if half.is_integer() else str(half)
+                cell_gap_css = f"{half_s}px"
+            except ValueError:
+                cell_gap_css = gap_css
+        else:
+            cell_gap_css = gap_css
+
+    # Leave a little room for margins so N cells stay on one row.
+    pct = max(1, int(100 / cols) - (2 if cell_gap_css else 1))
+    cell = [
+        "display: inline-block",
+        f"width: {pct}%",
+        "vertical-align: top",
+        "box-sizing: border-box",
+        # Content inside each column (image/text), not the column's place in the row.
+        "text-align: center",
+    ]
+    # Narrow parents: min-width forces wrap (1–2 cols) without @media.
+    if el.attrs.get("cellMinWidth") is not None:
+        cell.append(
+            f"min-width: {_layout_length_css(el.attrs['cellMinWidth'])}"
+        )
+    if cell_gap_css:
+        cell.append(f"margin: {cell_gap_css}")
+    if el.attrs.get("bgColor") is not None:
+        cell.append(
+            "background-color: "
+            + _paint_css(el.attrs["bgColor"], lower=True)
+        )
+    cell_style = "; ".join(cell)
+
+    pieces: list[str] = []
+    for ch in el.children:
+        inner = render_element(ch, table_ctx=None)
+        pieces.append(
+            '{{{#!wiki style="' + cell_style + '"\n' + inner + "\n}}}"
+        )
+    style = "; ".join(wrap)
+    return '{{{#!wiki style="' + style + '"\n' + "".join(pieces) + "\n}}}"
 
 
 def _grid_dim(val, attr: str) -> int:
@@ -284,9 +369,11 @@ def _box_style_string(el: Element) -> str:
             add(css, _layout_length_css(el.attrs[attr]))
 
     if el.attrs.get("margin") is not None:
-        add("margin", _spacing_css(el.attrs["margin"]))
+        for prop, value in _spacing_decls("margin", el.attrs["margin"]):
+            add(prop, value)
     if el.attrs.get("padding") is not None:
-        add("padding", _spacing_css(el.attrs["padding"]))
+        for prop, value in _spacing_decls("padding", el.attrs["padding"]):
+            add(prop, value)
 
     if el.attrs.get("border") is not None:
         add("border", _border_css(el.attrs["border"]))
@@ -330,7 +417,16 @@ def _box_style_string(el: Element) -> str:
                 _flex_css(_enum_name(el.attrs["justifyContent"])),
             )
         if el.attrs.get("alignItems") is not None:
-            add("align-items", _flex_css(_enum_name(el.attrs["alignItems"])))
+            cross = _enum_name(el.attrs["alignItems"])
+            add("align-items", _flex_css(cross))
+            # Column flex cross-axis is horizontal. text-align still works
+            # when namuwiki drops align-items.
+            if cross == "center":
+                add("text-align", "center")
+            elif cross in ("flexStart", "start"):
+                add("text-align", "left")
+            elif cross in ("flexEnd", "end"):
+                add("text-align", "right")
         if el.attrs.get("gap") is not None:
             add("gap", _gap_css(el.attrs["gap"]))
     else:
@@ -431,31 +527,72 @@ def _layout_length_css(val) -> str:
     raise NwikiError("expected LayoutLength")
 
 
-def _spacing_css(val) -> str:
+def _spacing_decls(css_prefix: str, val) -> list[tuple[str, str]]:
+    """
+    margin/padding CSS declarations.
+
+    Partial sides (e.g. Spacing(top=4)) → longhands only (margin-top),
+    so unspecified sides are not forced to 0.
+    """
     if not isinstance(val, CallExpr) or val.name != "Spacing":
-        # bare number / auto
-        return _spacing_side(val)
+        return [(css_prefix, _spacing_side(val))]
     args, kw = val.args, val.kwargs
     if args and not kw:
-        return _spacing_side(args[0])
-    if any(k in kw for k in ("top", "right", "bottom", "left")):
-        if "horizontal" in kw and "right" not in kw and "left" not in kw:
-            h = _spacing_side(kw["horizontal"])
-            t = _spacing_side(kw.get("top", 0))
-            if "bottom" in kw:
-                b = _spacing_side(kw["bottom"])
-                return f"{t} {h} {b}"
-            return f"{t} {h}"
-        t = _spacing_side(kw.get("top", 0))
-        r = _spacing_side(kw.get("right", 0))
-        b = _spacing_side(kw.get("bottom", 0))
-        l = _spacing_side(kw.get("left", 0))
-        return f"{t} {r} {b} {l}"
-    if "vertical" in kw or "horizontal" in kw:
-        v = _spacing_side(kw.get("vertical", 0))
-        h = _spacing_side(kw.get("horizontal", 0))
-        return f"{v} {h}"
-    raise NwikiError("Spacing requires sides or vertical/horizontal")
+        return [(css_prefix, _spacing_side(args[0]))]
+
+    side_keys = ("top", "right", "bottom", "left")
+    present_sides = [k for k in side_keys if k in kw]
+    has_v = "vertical" in kw
+    has_h = "horizontal" in kw
+
+    # SPEC: top/bottom + horizontal → 2/3-value shorthand
+    if present_sides and has_h and "right" not in kw and "left" not in kw:
+        h = _spacing_side(kw["horizontal"])
+        t = _spacing_side(kw["top"]) if "top" in kw else "0"
+        if "bottom" in kw:
+            b = _spacing_side(kw["bottom"])
+            return [(css_prefix, f"{t} {h} {b}")]
+        if "top" in kw:
+            return [(css_prefix, f"{t} {h}")]
+        # horizontal alone should not reach here (no present_sides)
+        return [(css_prefix, f"{t} {h}")]
+
+    if present_sides and not has_v and not has_h:
+        if len(present_sides) == 4:
+            t = _spacing_side(kw["top"])
+            r = _spacing_side(kw["right"])
+            b = _spacing_side(kw["bottom"])
+            l = _spacing_side(kw["left"])
+            return [(css_prefix, f"{t} {r} {b} {l}")]
+        return [
+            (f"{css_prefix}-{side}", _spacing_side(kw[side]))
+            for side in side_keys
+            if side in kw
+        ]
+
+    if has_v and has_h and not present_sides:
+        v = _spacing_side(kw["vertical"])
+        h = _spacing_side(kw["horizontal"])
+        return [(css_prefix, f"{v} {h}")]
+
+    if has_v and not has_h and not present_sides:
+        v = _spacing_side(kw["vertical"])
+        return [
+            (f"{css_prefix}-top", v),
+            (f"{css_prefix}-bottom", v),
+        ]
+
+    if has_h and not has_v and not present_sides:
+        h = _spacing_side(kw["horizontal"])
+        return [
+            (f"{css_prefix}-left", h),
+            (f"{css_prefix}-right", h),
+        ]
+
+    raise NwikiError(
+        "Spacing: use all / vertical+horizontal / partial top|right|bottom|left "
+        "(or top/bottom + horizontal)"
+    )
 
 
 def _spacing_side(val) -> str:
@@ -671,6 +808,19 @@ def render_text(el: Element) -> str:
         hex_s = _hex(color, lower=True)
         text = f"{{{{{{{hex_s} {text}}}}}}}"
 
+    alignment = el.attrs.get("alignment")
+    if alignment is not None:
+        aname = _enum_name(alignment)
+        if aname not in ("left", "center", "right"):
+            raise NwikiError(f"unknown Text alignment .{aname}")
+        text = (
+            '{{{#!wiki style="display: block; width: 100%; text-align: '
+            + aname
+            + '"\n'
+            + text
+            + "\n}}}"
+        )
+
     return text
 
 
@@ -694,9 +844,18 @@ def render_image(el: Element) -> str:
     if h is not None:
         opts.append(f"height={_layout_length(h)}")
     inner = f"파일:{file_name}"
-    if opts:
-        return f"[[{inner}|{'&'.join(opts)}]]"
-    return f"[[{inner}]]"
+    markup = (
+        f"[[{inner}|{'&'.join(opts)}]]" if opts else f"[[{inner}]]"
+    )
+    # namuwiki [[파일:…]] has no CSS border option — wrap like a mini Box.
+    if el.attrs.get("border") is not None:
+        style = (
+            "display: inline-block; "
+            f"border: {_border_css(el.attrs['border'])}; "
+            "box-sizing: border-box"
+        )
+        return '{{{#!wiki style="' + style + '"\n' + markup + "\n}}}"
+    return markup
 
 
 def render_link(el: Element) -> str:
@@ -896,6 +1055,8 @@ def _background_layer_css(val) -> str:
             return _linear_gradient_css(val)
         if val.name == "RadialGradient":
             return _radial_gradient_css(val)
+        if val.name == "ConicGradient":
+            return _conic_gradient_css(val)
         if val.name in ("HexColor", "RgbaColor"):
             return _paint_css(val, lower=True)
     if isinstance(val, EnumRef) and val.name == "transparent":
@@ -950,6 +1111,35 @@ def _radial_gradient_css(val: CallExpr) -> str:
     return f"radial-gradient({shape_css}{at_part}, {stop_s})"
 
 
+def _conic_gradient_css(val: CallExpr) -> str:
+    """ConicGradient(from=? atX=? atY=? ColorStop…|paint…) → conic-gradient(…)."""
+    head_parts: list[str] = []
+    from_angle = val.kwargs.get("from")
+    if from_angle is not None:
+        if not isinstance(from_angle, (int, float)):
+            raise NwikiError("ConicGradient from= expected number (degrees)")
+        head_parts.append(f"from {_num_str(from_angle)}deg")
+
+    at_x = val.kwargs.get("atX")
+    at_y = val.kwargs.get("atY")
+    if at_x is not None or at_y is not None:
+        x = _gradient_percent(at_x if at_x is not None else 50)
+        y = _gradient_percent(at_y if at_y is not None else 50)
+        head_parts.append(f"at {x} {y}")
+
+    stops = list(val.args)
+    if "stops" in val.kwargs and isinstance(val.kwargs["stops"], list):
+        stops = val.kwargs["stops"]
+    if not stops:
+        raise NwikiError("ConicGradient requires color stops")
+    stop_s = ", ".join(
+        _color_stop_css(s, angle_unit=True) for s in stops
+    )
+    if head_parts:
+        return f"conic-gradient({' '.join(head_parts)}, {stop_s})"
+    return f"conic-gradient({stop_s})"
+
+
 def _split_gradient_args(val: CallExpr) -> tuple[object | None, list]:
     direction = val.kwargs.get("direction")
     if direction is None:
@@ -998,7 +1188,7 @@ def _gradient_direction_css(direction) -> str:
     return mapping[name]
 
 
-def _color_stop_css(val) -> str:
+def _color_stop_css(val, *, angle_unit: bool = False) -> str:
     if isinstance(val, CallExpr) and val.name == "ColorStop":
         if not val.args:
             raise NwikiError("ColorStop requires color")
@@ -1006,10 +1196,11 @@ def _color_stop_css(val) -> str:
         at = val.kwargs.get("at", val.args[1] if len(val.args) > 1 else None)
         until = val.kwargs.get("until", val.args[2] if len(val.args) > 2 else None)
         parts = [color]
+        pos = _gradient_angle if angle_unit else _gradient_percent
         if at is not None:
-            parts.append(_gradient_percent(at))
+            parts.append(pos(at))
         if until is not None:
-            parts.append(_gradient_percent(until))
+            parts.append(pos(until))
         return " ".join(parts)
     return _paint_css(val, lower=True)
 
@@ -1020,4 +1211,11 @@ def _gradient_percent(val) -> str:
     if isinstance(val, (int, float)):
         return f"{_num_str(val)}%"
     raise NwikiError("gradient position expected number (%) or LayoutLength")
+
+
+def _gradient_angle(val) -> str:
+    """Conic ColorStop positions → Ndeg."""
+    if isinstance(val, (int, float)):
+        return f"{_num_str(val)}deg"
+    raise NwikiError("conic ColorStop at/until expected number (degrees)")
 

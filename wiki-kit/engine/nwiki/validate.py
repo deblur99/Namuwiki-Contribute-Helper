@@ -15,6 +15,7 @@ _PAINT_ATTRS = frozenset(
         "borderColor",
         "colBgColor",
         "colColor",
+        "dividerColor",
     }
 )
 
@@ -39,7 +40,7 @@ def _validate_paint_attrs(el: Element) -> None:
     for name, val in el.attrs.items():
         if name not in _PAINT_ATTRS or val is None:
             continue
-        # Bare DesignSystem dual strings / HexColor / presets only
+        # DesignSystem tokens / HexColor / presets only
         if isinstance(val, (int, float, bool)):
             continue
         try:
@@ -131,6 +132,11 @@ def _walk(
         title = el.attrs.get("title")
         if not isinstance(title, str) or not title:
             raise NwikiError("Folding requires title string")
+    if el.name == "ForEach":
+        raise NwikiError(
+            "unresolved ForEach (engine should expand in/key/value before render)",
+            index=el.tag_start,
+        )
     if el.name == "List":
         if not el.children:
             raise NwikiError("List must contain at least one ListItem")

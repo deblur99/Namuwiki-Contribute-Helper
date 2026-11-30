@@ -72,12 +72,17 @@ class IntroduceGoldenTest(unittest.TestCase):
 <template>
   <Text text="x" color=HexColor(light="#fff" dark="#000") />
   <Image fileName="a.png" width=LayoutLength(100 .percent) />
+  <Image fileName="b.png" width=LayoutLength(140)
+    border=Border(width=1 style=.solid color=#222) />
 </template>
 """
         )
         out = render_document(ok)
         self.assertIn("#fff,#000", out)
         self.assertIn("width=100%", out)
+        self.assertIn("border: 1px solid #222", out)
+        self.assertIn("[[파일:b.png|width=140]]", out)
+        self.assertIn("display: inline-block", out)
 
         with self.assertRaises(NwikiError) as cm_comma:
             parse_document(
@@ -290,6 +295,25 @@ includeFrame(.disambiguation(
                 )
             )
         self.assertIn("even number", str(ctx.exception))
+
+    def test_spacing_partial_longhands(self) -> None:
+        from engine.nwiki.parser import parse_document
+        from engine.nwiki.render import render_document
+
+        doc = parse_document(
+            "<template>\n"
+            "  <Box margin=Spacing(top=4) padding=Spacing(horizontal=8)>\n"
+            '    <Text text="x" />\n'
+            "  </Box>\n"
+            "</template>\n"
+        )
+        out = render_document(doc)
+        self.assertIn("margin-top: 4px", out)
+        self.assertNotIn("margin: 4px", out)
+        self.assertNotIn("margin-right", out)
+        self.assertIn("padding-left: 8px", out)
+        self.assertIn("padding-right: 8px", out)
+        self.assertNotIn("padding: 0", out)
 
     def test_box_header_golden(self) -> None:
         got = build_nwiki(ROOT / "examples" / "box_header.nwiki").rstrip("\n")
@@ -606,6 +630,16 @@ document("김마리(가수)/음반 목록")
   <Box background=RgbaColor(255 255 255 0.875)>
     <Text text="a" />
   </Box>
+  <Box
+    background=ConicGradient(
+      from=135
+      atX=90
+      atY=75
+      ColorStop(HexColor("#A1A16A") at=90)
+      ColorStop(.transparent at=0)
+    )>
+    <Text text="c" />
+  </Box>
 </template>
 """
         )
@@ -622,6 +656,10 @@ document("김마리(가수)/음반 목록")
             "radial-gradient(circle at 50% 0%, #000, transparent 30%)", out
         )
         self.assertIn("background: rgba(255, 255, 255, 0.875)", out)
+        self.assertIn(
+            "conic-gradient(from 135deg at 90% 75%, #a1a16a 90deg, transparent 0deg)",
+            out,
+        )
 
     def test_json_import_golden(self) -> None:
         got = build_nwiki(ROOT / "examples" / "with_data.nwiki").rstrip("\n")
@@ -765,10 +803,14 @@ document("김마리(가수)/음반 목록")
             path=str(ROOT / "examples" / "with_data.nwiki"),
         )
         self.assertEqual(doc.document_name, "틀:테스트틀")
+        from engine.nwiki.ast import CallExpr
+
         resolved = resolve_document(doc)
         ds = resolved.data_namespaces["DesignSystem"]
-        self.assertEqual(ds["defaultColor"], "#222,#ddd")
-        self.assertEqual(ds["defaultBgColor"], "#ddd,#222")
+        self.assertIsInstance(ds["defaultColor"], CallExpr)
+        self.assertEqual(ds["defaultColor"].kwargs["light"], "#222")
+        self.assertEqual(ds["defaultColor"].kwargs["dark"], "#ddd")
+        self.assertIsInstance(ds["defaultBgColor"], CallExpr)
         self.assertEqual(ds["accentColor"], "#87CEEB")
         self.assertIn("DesignSystem", resolved.data_namespaces)
         out = render_document(resolved)
@@ -776,6 +818,222 @@ document("김마리(가수)/음반 목록")
         self.assertIn("{{{#abc b}}}", out)
         self.assertIn("{{{#fff c}}}", out)
         self.assertIn("background: #ddd,#222", out)
+
+    def test_design_system_object_color_token(self) -> None:
+        """JSON {light,dark} → DesignSystem.key paint; CSV HexColor/JSON rejected."""
+        import json
+        import tempfile
+        from pathlib import Path
+
+        from engine.nwiki.ast import CallExpr
+        from engine.nwiki.data_load import load_design_json
+        from engine.nwiki.paint import paint_to_wiki
+        from engine.nwiki.parser import parse_document
+        from engine.nwiki.resolve import resolve_document
+        from engine.nwiki.render import render_document
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            data = root / "data"
+            data.mkdir()
+            (data / "design-system.json").write_text(
+                json.dumps(
+                    {
+                        "accentColor": {
+                            "light": "#87CEEB",
+                            "dark": "#144E69",
+                        },
+                        "white": "#ffffff",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            nwiki = root / "doc.nwiki"
+            nwiki.write_text(
+                'import DesignSystem from "./data/design-system.json"\n'
+                "<template>\n"
+                '  <Text text="a" color=DesignSystem.accentColor />\n'
+                '  <Text text="b" color=HexColor(DesignSystem.accentColor) />\n'
+                '  <Text text="c" color=HexColor(light=#87CEEB dark=#144E69) />\n'
+                "</template>\n",
+                encoding="utf-8",
+            )
+            doc = parse_document(nwiki.read_text(encoding="utf-8"), path=str(nwiki))
+            resolved = resolve_document(doc)
+            tok = resolved.data_namespaces["DesignSystem"]["accentColor"]
+            self.assertIsInstance(tok, CallExpr)
+            self.assertEqual(tok.name, "HexColor")
+            out = render_document(resolved)
+            self.assertIn("{{{#87ceeb,#144e69 a}}}", out)
+            self.assertIn("{{{#87ceeb,#144e69 b}}}", out)
+            self.assertIn("{{{#87ceeb,#144e69 c}}}", out)
+
+        csv_json = Path(tempfile.mkdtemp()) / "bad.json"
+        csv_json.write_text(
+            '{"defaultColor": "#222,#ddd"}', encoding="utf-8"
+        )
+        with self.assertRaises(NwikiError) as ctx:
+            load_design_json(csv_json)
+        self.assertIn("CSV dual", str(ctx.exception))
+
+        with self.assertRaises(NwikiError) as ctx2:
+            paint_to_wiki(
+                CallExpr(name="HexColor", args=["#222,#ddd"], kwargs={})
+            )
+        self.assertIn("HexColor(\"#L,#D\") removed", str(ctx2.exception))
+
+        with self.assertRaises(NwikiError) as ctx3:
+            from engine.nwiki.resolve import _lookup_data_key
+
+            _lookup_data_key(
+                {"accentColorLight": "#fff"}, "DesignSystem", "accentColor"
+            )
+        self.assertIn("unknown data key", str(ctx3.exception))
+
+    def test_foreach_nested_album_list(self) -> None:
+        from engine.nwiki.pipeline import build_nwiki
+
+        out = build_nwiki(ROOT / "examples" / "foreach_albums.nwiki")
+        self.assertIn("'''김마리'''", out)
+        self.assertIn("'''정규 앨범'''", out)
+        self.assertIn("러브레터", out)
+        self.assertIn("'''EP 앨범'''", out)
+        self.assertIn("Forest", out)
+        self.assertIn("새파란 신드롬", out)
+        self.assertIn("생일을 축하해!", out)
+        self.assertIn("집순이 (With 김마리)", out)
+        self.assertNotIn("ForEach", out)
+
+    def test_foreach_inline_item(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        from engine.nwiki.pipeline import build_nwiki
+
+        with tempfile.TemporaryDirectory() as td:
+            page = Path(td) / "page.nwiki"
+            page.write_text(
+                "<template>\n"
+                '  <ForEach in=["러브레터", "Forest"] item=title>\n'
+                '    <Text text="${title}" />\n'
+                "  </ForEach>\n"
+                "</template>\n",
+                encoding="utf-8",
+            )
+            out = build_nwiki(page)
+            self.assertIn("러브레터", out)
+            self.assertIn("Forest", out)
+            self.assertNotIn("ForEach", out)
+
+    def test_foreach_item_with_key_errors(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        from engine.nwiki.errors import NwikiError
+        from engine.nwiki.pipeline import build_nwiki
+
+        with tempfile.TemporaryDirectory() as td:
+            page = Path(td) / "page.nwiki"
+            page.write_text(
+                "<template>\n"
+                '  <ForEach in=["a"] item=t key=i value=v>\n'
+                '    <Text text="${t}" />\n'
+                "  </ForEach>\n"
+                "</template>\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(NwikiError) as ctx:
+                build_nwiki(page)
+            self.assertIn("cannot be combined", str(ctx.exception))
+
+    def test_foreach_item_requires_list(self) -> None:
+        import json
+        import tempfile
+        from pathlib import Path
+
+        from engine.nwiki.errors import NwikiError
+        from engine.nwiki.pipeline import build_nwiki
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            data = root / "data"
+            data.mkdir()
+            (data / "info.json").write_text(
+                json.dumps({"albumList": {"정규": ["A"]}}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            page = root / "page.nwiki"
+            page.write_text(
+                'import Info from "./data/info.json"\n'
+                "<template>\n"
+                "  <ForEach in=Info.albumList item=title>\n"
+                '    <Text text="${title}" />\n'
+                "  </ForEach>\n"
+                "</template>\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(NwikiError) as ctx:
+                build_nwiki(page)
+            self.assertIn("requires in= to be a list", str(ctx.exception))
+
+    def test_foreach_via_map_prop(self) -> None:
+        import json
+        import tempfile
+        from pathlib import Path
+
+        from engine.nwiki.pipeline import build_nwiki
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            data = root / "data"
+            data.mkdir()
+            (data / "info.json").write_text(
+                json.dumps(
+                    {"albumList": {"정규": ["A"], "EP": ["B", "C"]}},
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            (root / "AlbumGroups.nwiki").write_text(
+                "props {\n  albumList: map\n}\n"
+                "<template>\n"
+                "  <ForEach in=props.albumList key=section value=albums>\n"
+                '    <Text text="${section}" weight=.bold />\n'
+                "    <ForEach in=albums key=i value=title>\n"
+                '      <Text text="${title}" />\n'
+                "    </ForEach>\n"
+                "  </ForEach>\n"
+                "</template>\n",
+                encoding="utf-8",
+            )
+            page = root / "page.nwiki"
+            page.write_text(
+                'import Info from "./data/info.json"\n'
+                'import AlbumGroups from "./AlbumGroups.nwiki"\n'
+                "<template>\n"
+                "  <AlbumGroups albumList=Info.albumList />\n"
+                "</template>\n",
+                encoding="utf-8",
+            )
+            out = build_nwiki(page)
+            self.assertIn("'''정규'''", out)
+            self.assertIn("A", out)
+            self.assertIn("'''EP'''", out)
+            self.assertIn("B", out)
+            self.assertIn("C", out)
+
+    def test_design_system_rejects_array(self) -> None:
+        import json
+        import tempfile
+        from pathlib import Path
+
+        from engine.nwiki.data_load import load_design_json
+
+        p = Path(tempfile.mkdtemp()) / "design-system.json"
+        p.write_text(json.dumps({"x": ["a"]}), encoding="utf-8")
+        with self.assertRaises(NwikiError) as ctx:
+            load_design_json(p)
+        self.assertIn("string or", str(ctx.exception))
 
     def test_extension_rejected(self) -> None:
         from engine.nwiki.parser import parse_document
@@ -848,14 +1106,60 @@ document("김마리(가수)/음반 목록")
         )
         validate_document(doc)
         out = render_document(doc)
-        self.assertIn("display: grid", out)
-        self.assertIn("grid-template-columns: repeat(3, 1fr)", out)
-        self.assertIn("grid-template-rows: repeat(2, auto)", out)
-        self.assertIn("grid-auto-flow: row", out)
-        self.assertIn("gap: 8px", out)
+        # inline-block % — namuwiki drops flex/grid/calc (cells stuck left)
+        self.assertIn("display: inline-block", out)
+        self.assertIn("width: 31%", out)  # int(100/3) - 2
+        self.assertIn("display: block", out)
+        self.assertIn("width: 100%", out)
+        self.assertNotIn("calc(", out)
+        self.assertIn("margin: 4px", out)
+        self.assertNotIn("min-width:", out)
         # document order A B C D → row0 then row1
         self.assertLess(out.index("A"), out.index("B"))
         self.assertLess(out.index("C"), out.index("D"))
+
+        chrome = parse_document(
+            "<template>\n"
+            "  <Grid columns=2 rows=1 gap=2\n"
+            "    margin=Spacing(8)\n"
+            "    padding=Spacing(vertical=4 horizontal=6)\n"
+            "    border=Border(width=3 style=.solid)\n"
+            '    borderColor=#0a0\n'
+            '    dividerColor=#fff\n'
+            '    bgColor=#111\n'
+            "    width=LayoutLength(80 .percent)\n"
+            "    align=.center>\n"
+            '    <Text text="L" />\n'
+            '    <Text text="R" />\n'
+            "  </Grid>\n"
+            "</template>\n"
+        )
+        cout = render_document(chrome)
+        self.assertIn("margin: 8px", cout)
+        self.assertIn("padding: 4px 6px", cout)
+        self.assertIn("border: 3px solid", cout)
+        self.assertIn("border-color: #0a0", cout)
+        # container bg = inner divider; cell wrappers get bgColor
+        self.assertIn("display: block; width: 80%", cout)
+        self.assertIn("text-align: center", cout)
+        self.assertIn("display: inline-block; width: 48%", cout)
+        self.assertIn("background-color: #fff", cout)
+        self.assertIn("background-color: #111", cout)
+
+        wrap = parse_document(
+            "<template>\n"
+            "  <Grid columns=3 rows=1 gap=8\n"
+            "    cellMinWidth=LayoutLength(100)>\n"
+            '    <Text text="1" />\n'
+            '    <Text text="2" />\n'
+            '    <Text text="3" />\n'
+            "  </Grid>\n"
+            "</template>\n"
+        )
+        wout = render_document(wrap)
+        self.assertIn("width: 31%", wout)
+        self.assertIn("min-width: 100px", wout)
+        self.assertIn("display: inline-block", wout)
 
         over = parse_document(
             "<template>\n"

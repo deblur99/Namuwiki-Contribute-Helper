@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from pathlib import Path
+from typing import Any
 
 from .ast import (
     CallExpr,
@@ -58,7 +59,7 @@ def resolve_imports(
     doc: Document,
     *,
     search_dirs: list[Path] | None = None,
-    data_namespaces: dict[str, dict[str, str]] | None = None,
+    data_namespaces: dict | None = None,
     asset_bindings: dict[str, str] | None = None,
 ) -> Document:
     """Expand imported components + <Name .../> into inlined template elements."""
@@ -103,7 +104,6 @@ def resolve_imports(
             comp = resolve_asset_imports(comp)
             loaded[name] = resolve_json_imports(comp)
             return loaded[name]
-        # Legacy: search dirs for Name.nwiki
         for d in dirs:
             candidate = d / f"{name}.nwiki"
             if candidate.is_file():
@@ -119,7 +119,9 @@ def resolve_imports(
             site = el.tag_start
             try:
                 comp = load_component(el.name, stmt)
-                props = _bind_component_props(comp.prop_decls, el)
+                props = _bind_component_props(
+                    comp.prop_decls, el, namespaces, assets, {}
+                )
             except NwikiError as e:
                 raise _remap_to_call_site(e, el) from e
             merged_ns = {**namespaces, **comp.data_namespaces}
@@ -127,28 +129,153 @@ def resolve_imports(
             tree = deepcopy(comp.template)
             if site is not None:
                 _stamp_diag_site(tree, site)
-            for node in tree:
-                _apply_bindings(node, props, merged_ns, merged_assets)
-            out.template.extend(tree)
+            out.template.extend(
+                _resolve_nodes(tree, props, merged_ns, merged_assets, {})
+            )
         else:
             out.template.append(deepcopy(el))
 
-    # Page-level namespaces. Component docs seed declared props so
-    # ${props.x} is valid when resolving the file alone (IDE / self-build).
-    page_props = {name: "" for name in out.prop_decls}
-    for node in out.template:
-        _apply_bindings(node, page_props, namespaces, assets)
+    # Page-level namespaces + seed declared props (standalone component file).
+    page_props: dict[str, Any] = {}
+    for name, decl in out.prop_decls.items():
+        if decl.kind == "list":
+            page_props[name] = []
+        elif decl.kind == "map":
+            page_props[name] = {}
+        else:
+            page_props[name] = ""
+    out.template = _resolve_nodes(
+        out.template, page_props, namespaces, assets, {}
+    )
 
     return out
 
 
+def _bind_name(val, *, what: str = "key/value/item") -> str:
+    """key=section / value=albums / item=title → binding identifier."""
+    if isinstance(val, EnumRef):
+        return val.name
+    if isinstance(val, str) and val.isidentifier():
+        return val
+    if isinstance(val, MemberAccess) and len(val.parts) == 1:
+        return val.parts[0]
+    raise NwikiError(
+        f"ForEach {what}= must be a bare identifier "
+        f"(got {type(val).__name__})"
+    )
+
+
+def _expand_foreach(
+    el: Element,
+    props: dict[str, Any],
+    data_namespaces: dict,
+    asset_bindings: dict[str, str],
+    locals_: dict[str, Any],
+) -> list[Element]:
+    if "in" not in el.attrs or el.attrs["in"] is None:
+        raise NwikiError("ForEach requires in=", index=el.tag_start)
+
+    has_item = el.attrs.get("item") is not None
+    has_key = el.attrs.get("key") is not None
+    has_value = el.attrs.get("value") is not None
+
+    coll = _subst_value(
+        el.attrs["in"], props, data_namespaces, asset_bindings, locals_
+    )
+    in_idx = el.attr_starts.get("in", el.tag_start)
+
+    if has_item:
+        if has_key or has_value:
+            raise NwikiError(
+                "ForEach item= cannot be combined with key= or value=",
+                index=el.tag_start,
+            )
+        if not isinstance(coll, list):
+            raise NwikiError(
+                "ForEach item= requires in= to be a list "
+                f"(got {type(coll).__name__})",
+                index=in_idx,
+            )
+        item_name = _bind_name(el.attrs["item"], what="item")
+        out: list[Element] = []
+        for v in coll:
+            scope = {**locals_, item_name: v}
+            body = deepcopy(el.children)
+            out.extend(
+                _resolve_nodes(
+                    body, props, data_namespaces, asset_bindings, scope
+                )
+            )
+        return out
+
+    if not has_key or not has_value:
+        raise NwikiError(
+            "ForEach requires key= and value= (or use item= for lists)",
+            index=el.tag_start,
+        )
+    key_name = _bind_name(el.attrs["key"], what="key")
+    value_name = _bind_name(el.attrs["value"], what="value")
+    if isinstance(coll, dict):
+        pairs = list(coll.items())
+    elif isinstance(coll, list):
+        pairs = [(str(i), v) for i, v in enumerate(coll)]
+    else:
+        raise NwikiError(
+            "ForEach in= must be a list or object "
+            f"(got {type(coll).__name__})",
+            index=in_idx,
+        )
+
+    out = []
+    for k, v in pairs:
+        scope = {**locals_, key_name: k, value_name: v}
+        body = deepcopy(el.children)
+        out.extend(
+            _resolve_nodes(body, props, data_namespaces, asset_bindings, scope)
+        )
+    return out
+
+
+def _resolve_nodes(
+    nodes: list[Element],
+    props: dict[str, Any],
+    data_namespaces: dict,
+    asset_bindings: dict[str, str],
+    locals_: dict[str, Any],
+) -> list[Element]:
+    result: list[Element] = []
+    for el in nodes:
+        if el.name == "ForEach":
+            result.extend(
+                _expand_foreach(
+                    el, props, data_namespaces, asset_bindings, locals_
+                )
+            )
+            continue
+        for k, v in list(el.attrs.items()):
+            el.attrs[k] = _subst_value(
+                v, props, data_namespaces, asset_bindings, locals_
+            )
+        el.children = _resolve_nodes(
+            el.children, props, data_namespaces, asset_bindings, locals_
+        )
+        result.append(el)
+    return result
+
+
 def _bind_component_props(
-    decls: dict[str, PropDecl], el: Element
-) -> dict[str, str]:
-    """Map call-site attrs to props; validate against props { } when present."""
-    props: dict[str, str] = {}
+    decls: dict[str, PropDecl],
+    el: Element,
+    data_namespaces: dict,
+    asset_bindings: dict[str, str],
+    locals_: dict[str, Any],
+) -> dict[str, Any]:
+    """Map call-site attrs to props; resolve collections without stringifying."""
+    props: dict[str, Any] = {}
     for k, v in el.attrs.items():
-        props[k] = _attr_to_prop_str(v)
+        props[k] = _attr_to_prop_value(
+            v, {}, data_namespaces, asset_bindings, locals_
+        )
 
     if not decls:
         return props
@@ -165,7 +292,56 @@ def _bind_component_props(
                 f"missing required prop {name!r} on <{el.name}>",
                 index=el.tag_start,
             )
+        if name not in props:
+            continue
+        val = props[name]
+        if decl.kind == "list" and not isinstance(val, list):
+            raise NwikiError(
+                f"prop {name!r} expected list, got {type(val).__name__}",
+                index=el.tag_start,
+            )
+        if decl.kind == "map" and not isinstance(val, dict):
+            raise NwikiError(
+                f"prop {name!r} expected map, got {type(val).__name__}",
+                index=el.tag_start,
+            )
+        if decl.kind == "string" and not isinstance(val, str):
+            # Allow HexColor CallExpr → wiki string for paint props
+            from .ast import CallExpr as CE
+            from .paint import paint_to_wiki
+
+            if isinstance(val, CE) and val.name == "HexColor":
+                props[name] = paint_to_wiki(val)
+            else:
+                raise NwikiError(
+                    f"prop {name!r} expected string, got {type(val).__name__}",
+                    index=el.tag_start,
+                )
     return props
+
+
+def _attr_to_prop_value(
+    val,
+    props: dict[str, Any],
+    data_namespaces: dict,
+    asset_bindings: dict[str, str],
+    locals_: dict[str, Any],
+) -> Any:
+    if isinstance(val, (MemberAccess, EnumRef)):
+        return _subst_expr(
+            val, props, data_namespaces, asset_bindings, locals_
+        )
+    if isinstance(val, InterpString):
+        return _subst_value(
+            val, props, data_namespaces, asset_bindings, locals_
+        )
+    if isinstance(val, str):
+        return val
+    if isinstance(val, CallExpr):
+        return _subst_value(
+            val, props, data_namespaces, asset_bindings, locals_
+        )
+    return val
 
 
 def _bare_message(err: NwikiError) -> str:
@@ -202,34 +378,21 @@ def resolve_document(doc: Document) -> Document:
     return resolve_imports(doc)
 
 
-def _attr_to_prop_str(val) -> str:
-    if isinstance(val, str):
-        return val
-    if isinstance(val, InterpString):
-        return "".join(
-            p.value if p.kind == "literal" else "" for p in val.parts
-        )
-    return str(val)
-
-
-def _apply_bindings(
-    el: Element,
-    props: dict[str, str],
-    data_namespaces: dict[str, dict[str, str]],
-    asset_bindings: dict[str, str],
-) -> None:
-    for k, v in list(el.attrs.items()):
-        el.attrs[k] = _subst_value(v, props, data_namespaces, asset_bindings)
-    for child in el.children:
-        _apply_bindings(child, props, data_namespaces, asset_bindings)
+def _lookup_data_key(ns: dict, root: str, key: str):
+    """Resolve DesignSystem.key / Info.key from JSON."""
+    if key not in ns:
+        raise NwikiError(f"unknown data key {root}.{key}")
+    return ns[key]
 
 
 def _subst_value(
     val,
-    props: dict[str, str],
-    data_namespaces: dict[str, dict[str, str]],
+    props: dict[str, Any],
+    data_namespaces: dict,
     asset_bindings: dict[str, str],
+    locals_: dict[str, Any] | None = None,
 ):
+    locals_ = locals_ or {}
     if isinstance(val, InterpString):
         parts: list[InterpPart] = []
         for p in val.parts:
@@ -237,47 +400,75 @@ def _subst_value(
                 parts.append(p)
             else:
                 resolved = _subst_expr(
-                    p.value, props, data_namespaces, asset_bindings
+                    p.value, props, data_namespaces, asset_bindings, locals_
                 )
                 if isinstance(resolved, str):
                     parts.append(InterpPart(kind="literal", value=resolved))
+                elif (
+                    isinstance(resolved, CallExpr)
+                    and resolved.name == "HexColor"
+                ):
+                    from .paint import paint_to_wiki
+
+                    parts.append(
+                        InterpPart(
+                            kind="literal", value=paint_to_wiki(resolved)
+                        )
+                    )
+                elif isinstance(resolved, (int, float)):
+                    parts.append(
+                        InterpPart(kind="literal", value=str(resolved))
+                    )
                 else:
                     parts.append(InterpPart(kind="expr", value=resolved))
         if parts and all(p.kind == "literal" for p in parts):
             return "".join(p.value for p in parts)
         return InterpString(parts=parts)
     if isinstance(val, (MemberAccess, EnumRef)):
-        return _subst_expr(val, props, data_namespaces, asset_bindings)
+        return _subst_expr(
+            val, props, data_namespaces, asset_bindings, locals_
+        )
     if isinstance(val, CallExpr):
         return CallExpr(
             name=val.name,
             args=[
-                _subst_value(a, props, data_namespaces, asset_bindings)
+                _subst_value(a, props, data_namespaces, asset_bindings, locals_)
                 for a in val.args
             ],
             kwargs={
-                k: _subst_value(v, props, data_namespaces, asset_bindings)
+                k: _subst_value(
+                    v, props, data_namespaces, asset_bindings, locals_
+                )
                 for k, v in val.kwargs.items()
             },
         )
     if isinstance(val, list):
         return [
-            _subst_value(x, props, data_namespaces, asset_bindings) for x in val
+            _subst_value(x, props, data_namespaces, asset_bindings, locals_)
+            for x in val
         ]
     return val
 
 
 def _subst_expr(
     expr,
-    props: dict[str, str],
-    data_namespaces: dict[str, dict[str, str]],
+    props: dict[str, Any],
+    data_namespaces: dict,
     asset_bindings: dict[str, str],
+    locals_: dict[str, Any] | None = None,
 ):
-    # fileName=Logo → EnumRef; ${Logo} → EnumRef inside interp
-    if isinstance(expr, EnumRef) and expr.name in asset_bindings:
-        return asset_bindings[expr.name]
+    locals_ = locals_ or {}
+    # Loop locals / bare names: albums, section, i
+    if isinstance(expr, EnumRef):
+        if expr.name in locals_:
+            return locals_[expr.name]
+        if expr.name in asset_bindings:
+            return asset_bindings[expr.name]
+        return expr
     if isinstance(expr, MemberAccess) and len(expr.parts) == 1:
         name = expr.parts[0]
+        if name in locals_:
+            return locals_[name]
         if name in asset_bindings:
             return asset_bindings[name]
     if isinstance(expr, MemberAccess) and len(expr.parts) == 2:
@@ -289,16 +480,18 @@ def _subst_expr(
         if root == "HexColor":
             return expr
         if root in data_namespaces:
-            ns = data_namespaces[root]
-            if key not in ns:
-                raise NwikiError(f"unknown data key {root}.{key}")
-            return ns[key]
+            return _lookup_data_key(data_namespaces[root], root, key)
+        # locals.root as map? not dotted; Info.albumList only
         raise NwikiError(
             f"unknown data namespace {root!r} "
             f'(import {root} from "….json" or use DesignSystem.*)'
         )
     if isinstance(expr, InterpString):
-        return _subst_value(expr, props, data_namespaces, asset_bindings)
+        return _subst_value(
+            expr, props, data_namespaces, asset_bindings, locals_
+        )
     if isinstance(expr, CallExpr):
-        return _subst_value(expr, props, data_namespaces, asset_bindings)
+        return _subst_value(
+            expr, props, data_namespaces, asset_bindings, locals_
+        )
     return expr

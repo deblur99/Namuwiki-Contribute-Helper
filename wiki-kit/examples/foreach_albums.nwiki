@@ -1,0 +1,12 @@
+document("foreach-albums")
+import Info from "./data/info.json"
+
+<template>
+  <Text text="${Info.name}" weight=.bold />
+  <ForEach in=Info.albumList key=section value=albums>
+    <Text text="${section}" weight=.bold />
+    <ForEach in=albums item=title>
+      <Text text="${title}" />
+    </ForEach>
+  </ForEach>
+</template>

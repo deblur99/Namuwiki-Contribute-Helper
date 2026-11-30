@@ -61,11 +61,17 @@ def paint_to_wiki(val, *, lower: bool = False) -> str:
             dark = str(val.kwargs.get("dark", ""))
             return f"{norm_hex(light, lower=True)},{norm_hex(dark, lower=True)}"
         if val.args:
-            arg = str(val.args[0])
-            if "," in arg:
-                light, dark = arg.split(",", 1)
-                return f"{norm_hex(light, lower=True)},{norm_hex(dark, lower=True)}"
-            return norm_hex(arg, lower=lower)
+            arg = val.args[0]
+            # HexColor(DesignSystem.key) after resolve → nested HexColor CallExpr
+            if isinstance(arg, CallExpr) and arg.name == "HexColor":
+                return paint_to_wiki(arg, lower=lower)
+            arg_s = str(arg)
+            if "," in arg_s:
+                raise NwikiError(
+                    'HexColor("#L,#D") removed; use HexColor(light=… dark=…) '
+                    "or DesignSystem key with {light,dark} JSON"
+                )
+            return norm_hex(arg_s, lower=lower)
     if isinstance(val, str):
         if val.lower() == "transparent":
             return "transparent"

@@ -62,10 +62,12 @@ class CallStmt:
 
 @dataclass
 class PropDecl:
-    """Component prop from top-level `props { name: required, age }` (always String)."""
+    """Component prop: `name: required` | `name: list` | `name: map` | bare optional string."""
 
     name: str
     optional: bool = False
+    # string | list | map
+    kind: str = "string"
 
 
 @dataclass
@@ -73,8 +75,8 @@ class Document:
     path: str | None = None
     stmts: list[CallStmt] = field(default_factory=list)
     template: list[Element] = field(default_factory=list)
-    # binding name → flat string map from JSON import
-    data_namespaces: dict[str, dict[str, str]] = field(default_factory=dict)
+    # binding → JSON map (str | HexColor CallExpr for {light,dark} tokens)
+    data_namespaces: dict[str, dict[str, Any]] = field(default_factory=dict)
     # import Logo from "….png" → Logo → basename for [[파일:…]]
     asset_bindings: dict[str, str] = field(default_factory=dict)
     document_name: str | None = None

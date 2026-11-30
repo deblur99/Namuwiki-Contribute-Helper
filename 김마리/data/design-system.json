@@ -3,12 +3,11 @@
   "white": "#ffffff",
   "whiteShort": "#fff",
   "black": "#000000",
-  "defaultColor": "#222,#ddd",
-  "defaultBgColor": "#ddd,#222",
-  "defaultColorLight": "#FFFFFF",
-  "defaultColorDark": "#1C1D1F",
-  "tableBgAlbum": "#EEE,#333",
-  "tableBgIntro": "#ffffff,#1c1d1f",
+  "defaultColor": { "light": "#222", "dark": "#ddd" },
+  "secondaryColor": { "light": "#8e8e93", "dark": "#98989d" },
+  "defaultBgColor": { "light": "#ddd", "dark": "#222" },
+  "tableBgAlbum": { "light": "#EEE", "dark": "#333" },
+  "tableBgIntro": { "light": "#ffffff", "dark": "#1c1d1f" },
   "lyricHighlightBg": "#A0D8EF",
   "profileImage": "파일:김마리_새파란신드롬_프로필.jpg"
 }
