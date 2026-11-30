@@ -31,6 +31,7 @@ description: >-
 | `Image` | `<Image fileName="$1" />` (택1: fileName\|src) |
 | `Folding` | `<Folding title="$1">…</Folding>` |
 | `Grid` | `<Grid columns=3 rows=2 gap=8>…</Grid>` (가로줄 먼저) |
+| `ForEach` | `(array)` `in`+`item` / `(object)` `in`+`key`+`value` |
 
 ## 프로젝트·빈 도화지
 
@@ -46,6 +47,7 @@ description: >-
 문서명 추론(명령): `nwiki.json` → `document()`/`frame()` → 폴더명 → 입력 폴백. **다시 묻지 말고** 문서명을 쓴다. Emmet은 nwiki에서 제외 — 스타터는 스니펫·명령만.
 
 JSON 파일명: **`design-system.json`** (kebab). 참조는 `DesignSystem.*`.
+보조 글자색: `DesignSystem.secondaryColor` (회색). 본문 기본(primary)은 color 미지정.
 
 ## 문서 뼈대
 
@@ -76,9 +78,10 @@ props {
 
 - `<script>` 금지. `<template>` 필수. `extension` / 실행 `let` / 임의 타입 선언 없음.
 - top-level: `document` / `frame` / `import` / `category` / `include` / `includeFrame` / `props`
-- `import Name from "path"` — `.json`→네임스페이스(flat string 키), `.nwiki`→태그명
-- 공유 토큰은 JSON에 추가 후 `DesignSystem.key`. 듀얼 테마는 `"#222,#ddd"` 문자열.
-- 페인트: 예약 `HexColor` / `.hex(#RGB)` / `HexColor.white` / `DesignSystem.*` / bare `#222`
+- `import Name from "path"` — DesignSystem JSON→`string`|`{light,dark}`; 그 외 JSON→`string`|`list`|`object`(깊이≤3); `.nwiki`→태그명
+- 페인트: `DesignSystem.key` / `HexColor(light= dark=)` / `.hex` / `HexColor.white` / bare `#222`
+- 순회: `in`+`key`+`value` 또는 배열 전용 `in`+`item`; 인라인 `in=["a","b"]` OK. ClosedRange/`0...N` 없음. **map/filter/reduce 없음**
+- props: `name: required` | `albumList: map` | `items: list` | bare optional string
 
 ## 위키 개념 ↔ nwiki
 
@@ -99,7 +102,7 @@ props {
 
 ## 허용 태그 (catalog)
 
-`Table` `TableRow` `TableColumn` `Text` `TitleText` `Image` `Link` `Comment` `Space` `br` `Box` `Grid` `Folding` `Heading` `Quote` `Badge` + import된 컴포넌트
+`Table` `TableRow` `TableColumn` `Text` `TitleText` `Image` `Link` `Comment` `Space` `br` `Box` `Grid` `Folding` `Heading` `Quote` `Badge` `ForEach` + import된 컴포넌트
 
 | nwiki | raw 요지 |
 |-------|----------|
@@ -107,7 +110,7 @@ props {
 | `Text` / `TitleText` | 본문 / `{{{+1 '''…'''}}}`. `weight`/`decoration`/`color` |
 | `Link` / `Image` | `[[문서]]` / `[[파일:…]]`. Link `weight=.bold` → `'''[[…]]'''` (라벨 Text weight와 다름) |
 | `Box` | `#!wiki style` 레이아웃. 기본 flex+column·`gap`. 글자색은 자식에 |
-| `Grid` | `#!wiki` CSS grid. `columns`×`rows`·`gap`. 자식은 가로줄 먼저 채움 |
+| `Grid` | 격자. `cellMinWidth`로 좁은 폭 줄바꿈. `margin`/`padding`, `border`, `dividerColor`+`gap`, `bgColor`, `width`/`align` |
 | `Comment` | `##` 접미 |
 
 ## 값·타입 치트
@@ -115,6 +118,7 @@ props {
 - `HexColor` — `#RGB`/`#RRGGBB`만; 알파 hex 금지 → `RgbaColor` / opacity
 - `HexColor(light="#…" dark="#…")` — 호출 인자는 **공백 + `=`** (`light:…` / `,` 금지). `,`는 `[…]`만
 - `LayoutLength(100)` / `LayoutLength(100 .percent)`
+- `ConicGradient(from=… atX=… atY=… ColorStop(… at=deg))` — conic 스톱은 deg; `#!style` 없음
 - enum: `.right`, `.bold`, `.percent` …
 - 보간: `"${props.name}"`, `"${DesignSystem.accentColor}"`
 
@@ -128,7 +132,8 @@ props {
 - HTML/JSX·Emmet·미지원 API를 nwiki인 척 추가
 - `<script>` / `let props` 맵 / `Heading level=`
 - `틀:19금` (정본 `.adult`)
-- JSON 중첩·배열·숫자 (flat string만)
+- DesignSystem JSON에 배열/임의 객체; 데이터 JSON에 숫자·bool·깊이>3
+- 컬렉션 map/filter/reduce 파이프라인
 - 호출 인자 `,` 또는 `name: value` (정본은 공백 + `name=value`; `,`는 리스트만)
 - `delimeter` → `delimiter`
 - `designSystem.json` 구 파일명 제안 (정본 `design-system.json`)

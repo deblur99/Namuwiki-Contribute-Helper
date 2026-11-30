@@ -223,14 +223,16 @@
 <!-- 이미지 -->
 /*
     1) "파일:파일명.png" 형식으로, 위키에 업로드된 파일을 불러오는 경우 사용
-    <Image fileName=String width=LayoutLength? height=LayoutLength?>
+    <Image fileName=String width=LayoutLength? height=LayoutLength? border=Border?>
 
     2) 외부 URL 형식으로, 외부에서 이미지를 불러오는 경우 사용
-    <Image src=URL width=LayoutLength? height=LayoutLength?>
+    <Image src=URL width=LayoutLength? height=LayoutLength? border=Border?>
 
     - 앞부분 파일 경로(또는 src)는 필수며, 뒤에 레이아웃 관련 속성은 선택사항이다.
     - 기본은 width만 지정하고 height는 생략해 비율을 유지한다.
     - width·height를 함께 주면 빌드 시 width=…&height=… 형태로 직렬화한다.
+    - border: Box와 동일 `Border(…)`. 위키 파일 옵션에 border가 없어
+      `{{{#!wiki style="display:inline-block; border:…"}}}` 래퍼로 직렬화.
 
     - 크기 관련 속성은 다음과 같다.
 
@@ -260,6 +262,8 @@
     <Image fileName="프로필.jpg" width=LayoutLength(100) />
     <Image fileName="프로필.jpg" width=LayoutLength(100 .percent) />
     <Image fileName="프로필.jpg" width=LayoutLength(100) height=LayoutLength(80) />
+    <Image fileName="커버.jpg" width=LayoutLength(100 .percent)
+      border=Border(width=1 style=.solid color=#000) />
 */
 
 <!-- 링크 -->
@@ -401,12 +405,16 @@
     호출 인자: 공백으로만 구분, 라벨은 ident=value (`:`·`,` 금지). `,`는 [리스트]만.
 
     1) Spacing (margin / padding)
-    Spacing(12)                          // 사방 → 12px
+    Spacing(12)                          // 사방 → margin/padding: 12px
     Spacing(vertical=5 horizontal=10) // → 5px 10px
+    Spacing(vertical=5)               // → *-top/*-bottom 만 (다른 축 0 강제 안 함)
+    Spacing(horizontal=10)            // → *-left/*-right 만
+    Spacing(top=4)                    // → margin-top: 4px 만 (라벨은 =, `:` 금지)
     Spacing(top=10 horizontal=.auto)  // → 10px auto
     Spacing(top=-3 horizontal=10 bottom=18)  // → -3px 10px 18px
-    Spacing(top=0 right=10 bottom=-20 left=-10)  // 음수 허용 (셀 bleed)
+    Spacing(top=0 right=10 bottom=-20 left=-10)  // 사방 shorthand / 음수 허용
     - 변 값은 숫자(→ px) 또는 .auto / "auto"
+    - 일부 변만 주면 CSS longhand만 출력 (미지정 변을 0으로 채우지 않음)
 
     2) Border
     Border(width=1 style=.solid color=HexColor?)
@@ -449,6 +457,21 @@
     6) RadialGradient
     RadialGradient(.circle atX=50 atY=0 HexColor("#000") ColorStop(.transparent at=30))
     → radial-gradient(circle at 50% 0%, #000, transparent 30%)
+
+    7) ConicGradient
+    ConicGradient(
+      from=135
+      atX=90
+      atY=75
+      ColorStop(HexColor("#A1A16A") at=90)
+      ColorStop(.transparent at=0)
+    )
+    → conic-gradient(from 135deg at 90% 75%, #a1a16a 90deg, transparent 0deg)
+    - from: 시작 각도(deg), 생략 가능
+    - atX / atY: 중심 % (Radial과 동일), 한쪽만 있으면 다른 쪽 50
+    - ColorStop at/until 은 conic 문맥에서 Ndeg (linear/radial은 %)
+    - {{{#!style}}} / CSS 클래스 없음. 레이어는 background=[ConicGradient…, …]
+    - 타일 크기 등은 필요 시 Box styleExtra (예: background-size: 60px 87px)
 */
 
 <!-- Box -->
@@ -467,7 +490,7 @@
       border=Border? borderTop=Border? borderRight=Border? borderBottom=Border? borderLeft=Border?
       borderRadius=CornerRadius?
       bgColor=HexColor|RgbaColor?
-      background=LinearGradient|RadialGradient|RepeatingLinearGradient|[Gradient…]?
+      background=LinearGradient|RadialGradient|RepeatingLinearGradient|ConicGradient|[Gradient…]?
       opacity=Float?   // 0...1 → opacity: N
       styleExtra=String?
     > … </Box>
@@ -512,17 +535,29 @@
 
 <!-- Grid -->
 /*
-    위키: {{{#!wiki style="display: grid; grid-template-columns: repeat(C, 1fr); …"}}}
+    위키: 래퍼 display:block; width:100% + 칸 display:inline-block; width:≈1/C
+    (나무위키가 flex/grid/calc 를 거르면 칸이 내용 너비로 왼쪽에 붙음)
     표(Table)는 셸·데이터용. 여러 항목 격자 배치는 칸 안 Grid (또는 Box flex).
 
-    <Grid columns=3 rows=2 gap=8>
-      …  <!-- (0,0) (1,0) (2,0) 다음 줄 (0,1) … 가로줄 먼저 채움 -->
+    <Grid columns=4 rows=2 gap=1
+      cellMinWidth=LayoutLength(100)
+      margin=Spacing(8) padding=Spacing(4)
+      border=Border(width=3 style=.solid) borderColor=#0a0
+      dividerColor=#fff bgColor=#1c1d1f
+      width=LayoutLength(90 .percent) align=.center>
+      …  <!-- 가로줄 먼저 채움 -->
     </Grid>
 
-    - columns / rows: Int ≥ 1 (필수)
-    - gap: Float|LayoutLength? (Box와 동일)
-    - 배치: 자식 문서 순서, 행 우선 (grid-auto-flow: row). 세로 먼저 채우지 않음.
-    - 자식 수 > columns×rows → 빌드 에러. 미달은 빈 칸 허용.
+    - columns / rows: Int ≥ 1 (필수). columns=넓을 때 목표 열 수(칸 width %).
+    - cellMinWidth: 칸 min-width (LayoutLength). 좁으면 inline-block이 1~2열로 줄바꿈.
+      (@media / 뷰포트 columns 전환 불가 — 나무위키 CSS 제약.)
+      고정 썸네일(예 100px)과 맞추고, 카드 padding·border면 그보다 크게.
+    - margin / padding: Box와 동일 Spacing (래퍼 {{{#!wiki style}}}에 적용)
+    - gap: 칸 간격 = 안쪽 구분선 두께 (dividerColor가 컨테이너 bg로 gap에 비침)
+    - border / borderColor: 바깥 테두리만 (안쪽 선과 분리)
+    - dividerColor: 안쪽 구분선 색; bgColor: 칸(래퍼) 면 색
+    - width / align=.left|.center|.right: 블록이 부모보다 좁을 때 가로 위치
+    - 자식 제한 없음 (카드는 Box 권장). 자식 수 > columns×rows → 에러.
     - Table 직속 금지 — TableColumn / Box / Folding 안 등에 둔다.
 */
 
@@ -714,29 +749,39 @@
       <ProfileTable name="김마리" />
     </template>
 
-    9) props { name: Type, opt: Type? }
-    - 컴포넌트 .nwiki top-level. 필수/선택만 검증 (기본값 없음). call-site 속성 → ${props.*}.
-    - <script> / let props 맵 금지.
+    9) props { name: required, albumList: map, age }
+    - `name: required` → string 필수. `name: list` / `name: map` → 컬렉션 필수.
+    - bare `age` → optional string. call-site → ${props.*} / ForEach in=props.albumList.
+    - <script> / let props 맵 금지. map/filter/reduce 파이프라인 없음.
 
     10) DesignSystem / JSON 토큰 (extension 없음)
-    - flat string JSON만. 키는 파일에 직접 추가 (예: defaultColor, defaultBgColor, bgColor).
-    - import DesignSystem from "….json" 후 DesignSystem.key / ${DesignSystem.key}.
-    - 듀얼 테마는 직렬화 문자열 "#222,#ddd" (JSON에 HexColor 객체 없음).
-    - 페인트: HexColor(…) | .hex(#RGB) | HexColor.white | DesignSystem.key | bare #222.
-    - HexColor(light=dark=) 등은 예약 init 호출(사용 지점). 사용자가 타입/let/enum을 선언하지 않음.
+    - design-system.json: string | { "light", "dark" } (색만). CSV 금지.
+    - secondaryColor: 보조 글자색(회색, UIKit/SwiftUI secondary). 본문 기본색(primary)은
+      color 미지정 시 위키 기본 — primary 토큰은 두지 않음.
+    - 그 외 JSON (info.json 등): string | string[] | object (깊이 ≤3).
+    - 페인트: DesignSystem.key | HexColor(light= dark=) | .hex | HexColor.white | bare #222.
 
-    // data/design-system.json
-    // { "accentColor": "#87CEEB", "defaultBgColor": "#ddd,#222", … }
+    11) ForEach (컬렉션 순회만)
+    - in=: 배열|객체 — JSON/props 경로, 또는 인라인 배열 `in=["a","b"]`.
+      (객체 인라인 `{…}` 리터럴 없음 → 맵은 import JSON / props만.)
+    - 두 모드(배타):
+      · key/value: in + key + value 필수. 배열→key=인덱스 문자열·value=원소;
+        객체→key/value. 중첩 ForEach 허용.
+      · item: in + item 필수; key/value 금지; in=은 **배열만** (원소만 바인딩).
+    - ClosedRange `0...N` / count= 없음. map/filter/reduce 없음.
+    - resolve 시 형제 노드로 펼침.
 
-    import DesignSystem from "./data/design-system.json"
-
+    import Info from "./data/info.json"
     <template>
-      <Table bgColor=HexColor("${DesignSystem.accentColor}")>
-        <TableColumn bgColor="${DesignSystem.defaultBgColor}">
-          <Text text="x" color=.hex(#abc) />
-          <Text text="y" color=HexColor(light=#222 dark=#ddd) />
-        </TableColumn>
-      </Table>
+      <ForEach in=["러브레터", "Forest"] item=title>
+        <Text text="${title}" />
+      </ForEach>
+      <ForEach in=Info.albumList key=section value=albums>
+        <Text text="${section}" />
+        <ForEach in=albums item=title>
+          <Text text="${title}" />
+        </ForEach>
+      </ForEach>
     </template>
 */
 

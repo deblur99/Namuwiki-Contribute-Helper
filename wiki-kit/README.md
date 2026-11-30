@@ -54,7 +54,7 @@ python3 -m unittest tests/test_nwiki_introduce.py
 지원 문법 요약:
 
 - `includeFrame(.adult)` / `.discussion("사유")` / 문자열 틀 제목
-- `Box` 스타일 · `LinearGradient` · `Heading`(중첩=`=` 깊이, 목차 자동) · `Folding`
+- `Box` 스타일 · `LinearGradient` / `ConicGradient` · `Heading`(중첩=`=` 깊이, 목차 자동) · `Folding`
 - `import(ProfileTable)` → 컴포넌트 `.nwiki` 인라인
 - `import("./data/designSystem.json")` → stem 네임스페이스로 `${designSystem.key}` 주입
 
