@@ -144,6 +144,18 @@
       {
         "command": "nwiki.toggleBlockComment",
         "title": "nwiki: Toggle Block Comment"
+      },
+      {
+        "command": "nwiki.wrapLinkExternal",
+        "title": "nwiki: Wrap with External Link"
+      },
+      {
+        "command": "nwiki.wrapBox",
+        "title": "nwiki: Wrap with Box"
+      },
+      {
+        "command": "nwiki.insertComment",
+        "title": "nwiki: Insert Comment Footnote"
       }
     ],
     "keybindings": [
@@ -187,6 +199,24 @@
         "command": "nwiki.expandTagPair",
         "key": "enter",
         "when": "editorTextFocus && editorLangId == nwiki && nwiki.pairGap && !editorHasMultipleSelections"
+      },
+      {
+        "command": "nwiki.wrapLinkExternal",
+        "key": "ctrl+alt+k",
+        "mac": "cmd+alt+k",
+        "when": "editorTextFocus && !editorReadonly && editorLangId == nwiki"
+      },
+      {
+        "command": "nwiki.wrapBox",
+        "key": "ctrl+alt+b",
+        "mac": "cmd+alt+b",
+        "when": "editorTextFocus && !editorReadonly && editorLangId == nwiki"
+      },
+      {
+        "command": "nwiki.insertComment",
+        "key": "ctrl+alt+/",
+        "mac": "cmd+alt+/",
+        "when": "editorTextFocus && !editorReadonly && editorLangId == nwiki"
       }
     ],
     "configuration": {

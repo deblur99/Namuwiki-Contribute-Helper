@@ -622,7 +622,7 @@ def _border_css(val) -> str:
     if color_val is None and len(val.args) > 2:
         color_val = val.args[2]
     if color_val is not None:
-        return f"{w} {style} {_hex(color_val, lower=True)}"
+        return f"{w} {style} {_paint_css(color_val, lower=True)}"
     return f"{w} {style}"
 
 
@@ -808,14 +808,34 @@ def render_text(el: Element) -> str:
         hex_s = _hex(color, lower=True)
         text = f"{{{{{{{hex_s} {text}}}}}}}"
 
-    alignment = el.attrs.get("alignment")
-    if alignment is not None:
-        aname = _enum_name(alignment)
-        if aname not in ("left", "center", "right"):
-            raise NwikiError(f"unknown Text alignment .{aname}")
+    # bgColor: namuwiki text-bg pattern (display:inline + background).
+    # Dual theme → light-dark() via _paint_css. Outer alignment/wordBreak
+    # stay on a block wrapper so the chip does not stretch to 100% width.
+    bg = el.attrs.get("bgColor")
+    if bg is not None:
         text = (
-            '{{{#!wiki style="display: block; width: 100%; text-align: '
-            + aname
+            '{{{#!wiki style="display: inline; background: '
+            + _paint_css(bg, lower=True)
+            + '"\n'
+            + text
+            + "\n}}}"
+        )
+
+    alignment = el.attrs.get("alignment")
+    word_break = el.attrs.get("wordBreak")
+    if alignment is not None or word_break is not None:
+        styles = ["display: block", "width: 100%"]
+        if alignment is not None:
+            aname = _enum_name(alignment)
+            if aname not in ("left", "center", "right"):
+                raise NwikiError(f"unknown Text alignment .{aname}")
+            styles.append(f"text-align: {aname}")
+        if word_break is not None:
+            wb = _enum_name(word_break)
+            styles.append(f"word-break: {_word_break_css(wb)}")
+        text = (
+            '{{{#!wiki style="'
+            + "; ".join(styles)
             + '"\n'
             + text
             + "\n}}}"
@@ -1006,14 +1026,16 @@ def _hex(val, *, lower: bool = False) -> str:
 
 
 def _paint_css(val, *, lower: bool = False) -> str:
-    """Solid paint: HexColor | .hex | HexColor.preset | RgbaColor | .transparent."""
+    """Solid paint for CSS style attrs. Dual HexColor → light-dark(#l, #d)."""
     if isinstance(val, EnumRef) and val.name == "transparent":
         return "transparent"
     if isinstance(val, str) and val.lower() == "transparent":
         return "transparent"
     if isinstance(val, CallExpr) and val.name == "RgbaColor":
         return _rgba_css(val)
-    return _hex(val, lower=lower)
+    from .paint import paint_to_css
+
+    return paint_to_css(val, lower=lower)
 
 
 def _rgba_css(val: CallExpr) -> str:

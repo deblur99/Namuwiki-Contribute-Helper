@@ -44,6 +44,7 @@ Output 채널 `nwiki`에 `nwiki extension activated`가 보이면 로드된 것.
 | 태그 닫기 | `/` → `/>` (속성 있는 태그는 `<Tag \| />` 슬롯, ↑↓면 여백 취소) · `>` → `></Tag>`, Enter 시 줄바꿈 확장 |
 | 태그 여러 줄 | 커서 `<Tag …>` 안 + `Ctrl+M` — 속성 여러 줄 ↔ 한 줄 토글 (Xcode Format to Multiple Lines) |
 | 주석 | `<template>` 안 `<!-- … -->` / 밖 한 줄 `//`·여러 줄 `/* */` (저장 시 포맷이 맞춤). 문서 `///` 유지·엔진 제거. Cmd+/ 기본은 밖 스타일(`//`) |
+| 감싸기·각주 | 선택(없으면 현재 줄) → 바깥 링크 `⌘⌥K` / `Ctrl+Alt+K`, Box `⌘⌥B` / `Ctrl+Alt+B`. 커서에 `<Comment text>` 삽입 `⌘⌥/` / `Ctrl+Alt+/`. macOS `⌥` = Option (`alt`) |
 
 ## 설정
 
@@ -66,6 +67,9 @@ Output 채널 `nwiki`에 `nwiki extension activated`가 보이면 로드된 것.
 - `nwiki: Preview Build Output`
 - `nwiki: Format Document`
 - `nwiki: Format Tag to Multiple Lines` (`Ctrl+M`)
+- `nwiki: Wrap with External Link` (`Cmd+Option+K` / `Ctrl+Alt+K`)
+- `nwiki: Wrap with Box` (`Cmd+Option+B` / `Ctrl+Alt+B`)
+- `nwiki: Insert Comment Footnote` (`Cmd+Option+/` / `Ctrl+Alt+/`)
 
 문서명 추론 순서: `nwiki.json` → `document()`/`frame()` → 폴더명 → 입력 폴백.
 

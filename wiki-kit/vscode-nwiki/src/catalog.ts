@@ -52,9 +52,11 @@ export const TAG_ATTR_SPEC: Record<string, Record<string, AttrReq>> = {
     text: { kind: "required" },
     size: { kind: "optional" },
     color: { kind: "optional" },
+    bgColor: { kind: "optional" },
     weight: { kind: "optional" },
     decoration: { kind: "optional" },
     alignment: { kind: "optional" },
+    wordBreak: { kind: "optional" },
   },
   TitleText: {
     text: { kind: "required" },
@@ -206,7 +208,8 @@ export const ATTR_DOCS: Record<string, string> = {
   cellMinWidth:
     "Grid 칸 `min-width`. 좁은 화면에서 inline-block 줄바꿈(1~2열). 보통 썸네일 point.",
   textAlign: "텍스트 정렬 (`.left` / `.center` / `.right` / `.justify`).",
-  wordBreak: "줄바꿈 규칙 (`.keepAll` / `.breakAll`).",
+  wordBreak:
+    "줄바꿈 규칙 (`.keepAll` / `.breakAll` / `.normal`). Text wiki 래퍼에 `word-break`.",
   fontSize: "CSS font-size (`TextSize` 등).",
   fontFamily: "글꼴 패밀리 문자열.",
   styleExtra: "추가 raw CSS (끝에 이어 붙임).",
@@ -222,7 +225,7 @@ const TAG_SUMMARIES: Record<string, string> = {
   Table: "나무위키 표.",
   TableRow: "표 행. 자식은 `TableColumn`만.",
   TableColumn: "표 칸.",
-  Text: "인라인/본문 텍스트.",
+  Text: "인라인/본문 텍스트. `wordBreak=.keepAll` → 공백 기준 줄바꿈. `bgColor` → 글자폭 배경.",
   TitleText: "강조 제목 텍스트 (`{{{+1 '''…'''}}}`).",
   Image: "파일 이미지. width/height + optional border(`Border`).",
   Link: "문서·외부 링크. `weight=.bold` → `'''[[…]]'''` (라벨 Text weight와 다름).",

@@ -47,4 +47,16 @@ assert.equal(
   '<a href="#">see <span class="cat">파일:a.png</span> here</a>'
 );
 
+// Empty target [[|label]] — namuwiki still shows the label
+const emptyT = convertDoubleBracketLinks(
+  "[[|<div>hi</div>[* note]]]",
+  new Map(),
+  esc,
+  escA
+);
+assert.match(emptyT, /<a href="#">/);
+assert.match(emptyT, /<div>hi<\/div>/);
+assert.match(emptyT, /class="footnote"/);
+assert.doesNotMatch(emptyT, /\[\[/);
+
 console.log("test-preview-links: ok");

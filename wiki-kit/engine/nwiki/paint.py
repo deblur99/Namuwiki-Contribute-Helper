@@ -33,6 +33,23 @@ def norm_hex(h: str, *, lower: bool = False) -> str:
     return out.lower() if lower else out
 
 
+def paint_to_css(val, *, lower: bool = False) -> str:
+    """Serialize paint for CSS `style="…"` (dual → `light-dark(#l, #d)`).
+
+    namuwiki wiki-style / Box CSS does not accept `#l,#d` comma tokens;
+    those remain for `{{{#l,#d text}}}` and table bgcolor attrs via paint_to_wiki.
+    """
+    wiki = paint_to_wiki(val, lower=lower)
+    if wiki == "transparent":
+        return wiki
+    if "," in wiki:
+        light, dark = wiki.split(",", 1)
+        light, dark = light.strip(), dark.strip()
+        if light.startswith("#") and dark.startswith("#"):
+            return f"light-dark({light}, {dark})"
+    return wiki
+
+
 def paint_to_wiki(val, *, lower: bool = False) -> str:
     """Serialize HexColor / .hex / preset / dual-theme string to wiki color token(s)."""
     if isinstance(val, EnumRef) and val.name == "transparent":

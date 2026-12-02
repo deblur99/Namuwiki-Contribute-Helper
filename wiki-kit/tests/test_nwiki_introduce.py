@@ -179,6 +179,86 @@ class IntroduceGoldenTest(unittest.TestCase):
         self.assertNotIn("{{{+1 #ffffff", out)
         self.assertNotIn("{{{-1 #fff", out)
 
+    def test_text_word_break_keep_all(self) -> None:
+        from engine.nwiki.parser import parse_document
+        from engine.nwiki.render import render_document
+
+        both = parse_document(
+            """
+<template>
+  <Text text="2025.05.06 발매" alignment=.center wordBreak=.keepAll
+    size=.step(-1) color=HexColor("#8e8e93") />
+</template>
+"""
+        )
+        out = render_document(both)
+        self.assertIn(
+            '{{{#!wiki style="display: block; width: 100%; '
+            'text-align: center; word-break: keep-all"',
+            out,
+        )
+        self.assertIn("{{{#8e8e93 {{{-1 2025.05.06 발매}}}}}", out)
+
+        wb_only = parse_document(
+            """
+<template>
+  <Text text="발매" wordBreak=.keepAll />
+</template>
+"""
+        )
+        wb_out = render_document(wb_only)
+        self.assertIn(
+            '{{{#!wiki style="display: block; width: 100%; word-break: keep-all"',
+            wb_out,
+        )
+        self.assertIn("발매", wb_out)
+
+    def test_text_bg_color_inline(self) -> None:
+        from engine.nwiki.parser import parse_document
+        from engine.nwiki.render import render_document
+
+        doc = parse_document(
+            """
+<template>
+  <Text text="발매" alignment=.center bgColor=HexColor("#222222")
+    color=HexColor("#ffffff") />
+</template>
+"""
+        )
+        out = render_document(doc)
+        self.assertIn(
+            '{{{#!wiki style="display: block; width: 100%; text-align: center"',
+            out,
+        )
+        self.assertIn(
+            '{{{#!wiki style="display: inline; background: #222222"',
+            out,
+        )
+        self.assertIn("{{{#ffffff 발매}}}", out)
+        outer = out.index(
+            '{{{#!wiki style="display: block; width: 100%; text-align: center"'
+        )
+        inner = out.index(
+            '{{{#!wiki style="display: inline; background: #222222"'
+        )
+        self.assertLess(outer, inner)
+
+        bg_only = parse_document(
+            """
+<template>
+  <Text text="칩" bgColor=HexColor(light="#eee" dark="#333") />
+</template>
+"""
+        )
+        bg_out = render_document(bg_only)
+        self.assertIn(
+            '{{{#!wiki style="display: inline; '
+            'background: light-dark(#eee, #333)"',
+            bg_out,
+        )
+        self.assertNotIn("display: block", bg_out)
+        self.assertNotIn("background-color: #eee,#333", bg_out)
+
     def test_include_frame_sugar(self) -> None:
         from engine.nwiki.parser import parse_document
         from engine.nwiki.render import render_document

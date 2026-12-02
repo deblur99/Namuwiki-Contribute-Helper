@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import { registerAutoCloseTag } from "./autoCloseTag";
 import { registerCommentCommands } from "./comment";
+import { registerWrapEditCommands } from "./wrapEdit";
 import { registerSemanticTokens } from "./semanticTokens";
 import { buildNwikiFile, getOutput, openBuildOutput } from "./build";
 import { NwikiCompletionProvider } from "./completion";
@@ -49,6 +50,7 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(collection);
   registerAutoCloseTag(context);
   registerCommentCommands(context);
+  registerWrapEditCommands(context);
   registerSemanticTokens(context);
 
   context.subscriptions.push(

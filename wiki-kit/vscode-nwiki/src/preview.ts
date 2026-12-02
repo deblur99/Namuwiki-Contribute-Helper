@@ -9,6 +9,7 @@ import {
 import { findWikiKitRoot, outputPathFor } from "./paths";
 import { buildPreviewImageSrcs } from "./previewImages";
 import { convertDoubleBracketLinks } from "./previewLinks";
+import { convertWikiBlocks } from "./previewWikiBlocks";
 
 let panel: vscode.WebviewPanel | undefined;
 
@@ -281,7 +282,8 @@ function wrapPreviewHtml(
     padding: 4px 8px;
     vertical-align: top;
   }
-  .wiki-box { margin: 8px 0; }
+  div.wiki-box { margin: 8px 0; }
+  span.wiki-box { margin: 0; }
   details.fold {
     border: 1px solid var(--border);
     border-radius: 6px;
@@ -306,6 +308,12 @@ function wrapPreviewHtml(
   td.wiki-dual-fg, .wiki-dual-fg { color: var(--wiki-dual-fg-light); }
   html[data-theme="dark"] td.wiki-dual-fg,
   html[data-theme="dark"] .wiki-dual-fg { color: var(--wiki-dual-fg-dark); }
+  td.wiki-dual-bg, .wiki-dual-bg { background-color: var(--wiki-dual-bg-light); }
+  html[data-theme="dark"] td.wiki-dual-bg,
+  html[data-theme="dark"] .wiki-dual-bg { background-color: var(--wiki-dual-bg-dark); }
+  td.wiki-dual-bd, .wiki-dual-bd { border-color: var(--wiki-dual-bd-light); }
+  html[data-theme="dark"] td.wiki-dual-bd,
+  html[data-theme="dark"] .wiki-dual-bd { border-color: var(--wiki-dual-bd-dark); }
   img, img.wiki-file { max-width: 100%; height: auto; vertical-align: middle; }
   blockquote {
     margin: 0.6em 0;
@@ -590,118 +598,6 @@ export function namuwikiToApproxHtml(
   return s;
 }
 
-/**
- * Convert {{{ … }}} blocks using brace depth so nested wiki/size/color
- * do not stop at the first }}}. Innermost balanced blocks first.
- */
-function convertWikiBlocks(s: string): string {
-  let guard = 0;
-  while (guard++ < 80) {
-    const block = findInnermostTripleBrace(s);
-    if (!block) break;
-    const rendered = renderTripleBraceInner(block.inner);
-    s = s.slice(0, block.start) + rendered + s.slice(block.end);
-  }
-  return s;
-}
-
-/** Find the first {{{ … }}} whose body has no nested {{{ (innermost). */
-function findInnermostTripleBrace(
-  s: string
-): { start: number; end: number; inner: string } | null {
-  let i = 0;
-  while (i < s.length) {
-    if (!s.startsWith("{{{", i)) {
-      i += 1;
-      continue;
-    }
-    const open = i;
-    let j = i + 3;
-    let depth = 1;
-    let firstNested = -1;
-    while (j < s.length && depth > 0) {
-      if (s.startsWith("{{{", j)) {
-        if (depth === 1 && firstNested < 0) firstNested = j;
-        depth += 1;
-        j += 3;
-        continue;
-      }
-      if (s.startsWith("}}}", j)) {
-        depth -= 1;
-        j += 3;
-        continue;
-      }
-      j += 1;
-    }
-    if (depth !== 0) {
-      i += 1;
-      continue;
-    }
-    if (firstNested < 0) {
-      return {
-        start: open,
-        end: j,
-        inner: s.slice(open + 3, j - 3),
-      };
-    }
-    // Dive into the first nested open inside this block.
-    i = firstNested;
-  }
-  return null;
-}
-
-function renderTripleBraceInner(inner: string): string {
-  // {{{#!wiki style="…"\nbody}}} or {{{#!wiki\nbody}}}
-  const wikiStyle = /^#!wiki\s+style="([^"]*)"\s*\n?([\s\S]*)$/.exec(inner);
-  if (wikiStyle) {
-    const style = wikiStyle[1];
-    const body = wikiStyle[2].trim();
-    return `<div class="wiki-box" style="${escapeAttr(style)}">${body}</div>`;
-  }
-  const wikiPlain = /^#!wiki\s*\n?([\s\S]*)$/.exec(inner);
-  if (wikiPlain) {
-    return `<div class="wiki-box">${wikiPlain[1].trim()}</div>`;
-  }
-
-  const folding = /^#!folding\s*([^\n]*)\n([\s\S]*)$/.exec(inner);
-  if (folding) {
-    const t = folding[1].trim() || "접기";
-    return `<details class="fold"><summary>${escapeHtml(t)}</summary>${folding[2].trim()}</details>`;
-  }
-
-  const size = /^([+-]\d+)\s+([\s\S]*)$/.exec(inner);
-  if (size) {
-    const n = parseInt(size[1], 10);
-    const cls = n >= 0 ? "size-up" : "size-down";
-    return `<span class="${cls}">${size[2]}</span>`;
-  }
-
-  // {{{#RRGGBB text}}} / {{{#fff text}}} / {{{#light,#dark text}}}
-  const color = /^(#[0-9A-Fa-f]{3,8}(?:,#[0-9A-Fa-f]{3,8})?)\s+([\s\S]*)$/.exec(
-    inner
-  );
-  if (color) {
-    return wikiColorSpan(color[1], color[2]);
-  }
-
-  // leftover plain {{{ … }}} → unwrap
-  return inner;
-}
-
-function wikiColorSpan(colorToken: string, body: string): string {
-  const parts = colorToken.split(",").map((c) => c.trim());
-  const light = parts[0] ?? colorToken;
-  if (parts.length >= 2) {
-    const dark = parts[1];
-    return (
-      `<span class="wiki-color" data-dark` +
-      ` style="color:${escapeAttr(light)};--wiki-color-light:${escapeAttr(light)};--wiki-color-dark:${escapeAttr(dark)}">` +
-      `${body}</span>`
-    );
-  }
-  return `<span class="wiki-color" style="color:${escapeAttr(light)}">${body}</span>`;
-}
-
 function convertTables(s: string): string {
   const lines = s.split("\n");
   const out: string[] = [];
@@ -793,8 +689,9 @@ function dualThemeStyle(
       : kind === "fg"
         ? "--wiki-dual-fg-dark"
         : "--wiki-dual-bd-dark";
+  // Vars only — inline `${prop}:…` would override data-theme class rules.
   return {
-    styles: [`${varL}:${light}`, `${varD}:${dark}`, `${prop}:var(${varL})`],
+    styles: [`${varL}:${light}`, `${varD}:${dark}`],
     className,
   };
 }

@@ -22,6 +22,12 @@ export function findClosingDoubleBracket(
       continue;
     }
     if (s[j] === "]" && s[j + 1] === "]") {
+      // `[* note]]]` — footnote's `]` + link `]]` look like `]]` too early.
+      // Prefer the final pair when three brackets close a depth-1 link.
+      if (depth === 1 && s[j + 2] === "]") {
+        j += 1;
+        continue;
+      }
       depth -= 1;
       if (depth === 0) return j;
       j += 2;
@@ -122,17 +128,25 @@ function renderOneLink(
   const href = target.trim();
   let labelHtml: string;
   if (label !== undefined) {
-    // Nested [[파일:…]] / links inside rich labels
+    // Nested [[파일:…]] / links inside rich labels (incl. empty [[|label]])
     labelHtml = convertDoubleBracketLinks(
       label,
       imageSrcByBasename,
       escapeHtml,
       escapeAttr
     );
+    // Footnotes often sit in link labels from nwiki Comment siblings
+    labelHtml = labelHtml.replace(/\[\*\s*([^\]]*)\]/g, (_m, note) => {
+      return `<span class="footnote" title="${escapeAttr(note)}">[*]</span>`;
+    });
   } else {
-    labelHtml = escapeHtml(href);
+    labelHtml = escapeHtml(href || "");
   }
 
+  // Empty target ([[|label]]) — namuwiki still shows the label; preview mirrors that.
+  if (!href) {
+    return `<a href="#">${labelHtml}</a>`;
+  }
   if (/^https?:\/\//.test(href)) {
     return `<a href="${escapeAttr(href)}">${labelHtml}</a>`;
   }

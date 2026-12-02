@@ -130,7 +130,7 @@
 
 <!-- 텍스트 -->
 /*
-    <Text text=String size=TextSize color=HexColor weight=TextWeight decoration=[TextDecoration] alignment=TextAlignment ...>
+    <Text text=String size=TextSize color=HexColor bgColor=HexColor weight=TextWeight decoration=[TextDecoration] alignment=TextAlignment wordBreak=WordBreak ...>
 
     <Text typography=Typography>
 
@@ -139,6 +139,11 @@
     - decoration은 `[TextDecoration]` (복수 동시 적용). 예: `decoration=[.line-through, .italic]`
     - weight=.bold → `'''…'''` / .italic → `''…''` / .underline → `__…__` / .line-through → `--…--`
     - size=.step(n) → `{{{+n …}}}` / color → `{{{#hex …}}}` (지시자당 `{{{}}}` 하나; 동시 적용 시 중첩: `{{{#hex {{{+n …}}}}}`)
+    - bgColor → 안쪽 `{{{#!wiki style="display: inline; background: …"}}}` (글자 폭만큼; 나무위키 텍스트 배경)
+      이중 테마 HexColor/DesignSystem → CSS `light-dark(#light, #dark)` (style 안의 `#l,#d` 콤마는 무효)
+    - alignment / wordBreak → 바깥 `{{{#!wiki style="display: block; width: 100%; …"}}}` 래퍼
+      (`text-align` / `word-break`). 좁은 칸에서 한글 글자 단위 분리를 막으려면 `.keepAll`.
+      bgColor와 같이 쓰면 배경은 안쪽 inline에만 두고, 정렬·줄바꿈은 바깥 block에 둔다.
     
     텍스트 관련 속성은 아래와 같다.
 
@@ -201,6 +206,13 @@
         case justify
         case start
         case end
+    }
+
+    5) WordBreak
+    enum WordBreak {
+        case keepAll   // word-break: keep-all (공백 기준 줄바꿈)
+        case breakAll  // word-break: break-all
+        case normal    // word-break: normal
     }
 */
 
