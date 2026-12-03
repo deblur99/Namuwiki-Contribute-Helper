@@ -20,7 +20,8 @@ export type JsonTokenDisplay = string;
 export type JsonNamespaceMap = Map<string, Record<string, JsonTokenDisplay>>;
 
 const HEX_RE = /^#?[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$/;
-const COLLECTION_MAX_DEPTH = 3;
+/** Match engine `data_load._COLLECTION_MAX_DEPTH` (album trackInfo shapes). */
+const COLLECTION_MAX_DEPTH = 5;
 
 function isHexColorString(s: string): boolean {
   return HEX_RE.test(s.trim());
@@ -73,7 +74,7 @@ export function validateDesignEntry(
   };
 }
 
-/** Info / data JSON: string | list | object (depth ≤ 3). */
+/** Info / data JSON: string | list | object (depth ≤ 5). */
 export function validateCollectionEntry(
   key: string,
   v: unknown,

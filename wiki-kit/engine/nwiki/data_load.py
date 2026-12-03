@@ -14,7 +14,9 @@ from .paint import norm_hex
 _DESIGN_STEMS = frozenset({"design-system", "designSystem", "DesignSystem"})
 
 # Max nesting for non-DesignSystem JSON (albumList shape)
-_COLLECTION_MAX_DEPTH = 3
+# Album JSON with trackInfo → tracks → track object → field needs 4;
+# keep a little headroom for similar shapes.
+_COLLECTION_MAX_DEPTH = 5
 
 # Namespace value: string, HexColor CallExpr, list, or dict
 DataValue = str | CallExpr | list | dict
@@ -92,7 +94,7 @@ def normalize_design_entry(key: str, value: Any, *, path: Path) -> DataValue:
 def normalize_collection_entry(
     key: str, value: Any, *, path: Path, depth: int = 0
 ) -> DataValue:
-    """Info/data JSON: string | string[] | object (depth ≤ 3)."""
+    """Info/data JSON: string | string[] | object (depth ≤ 5)."""
     if depth > _COLLECTION_MAX_DEPTH:
         raise NwikiError(
             f"JSON {key!r} in {path}: nesting deeper than "
