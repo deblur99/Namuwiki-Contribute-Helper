@@ -389,6 +389,9 @@ def _box_style_string(el: Element) -> str:
     if el.attrs.get("borderRadius") is not None:
         add("border-radius", _radius_css(el.attrs["borderRadius"]))
 
+    if el.attrs.get("shadow") is not None:
+        add("box-shadow", _shadow_css(el.attrs["shadow"]))
+
     bg = el.attrs.get("bgColor")
     background = el.attrs.get("background")
     if background is not None and bg is not None:
@@ -624,6 +627,37 @@ def _border_css(val) -> str:
     if color_val is not None:
         return f"{w} {style} {_paint_css(color_val, lower=True)}"
     return f"{w} {style}"
+
+
+def _shadow_css(val) -> str:
+    """Shadow(x= y= blur= color=?) → CSS box-shadow value (px)."""
+    if not isinstance(val, CallExpr) or val.name != "Shadow":
+        raise NwikiError("expected Shadow(...)")
+    if val.args:
+        raise NwikiError(
+            "Shadow uses labeled args only: x= y= blur= color="
+        )
+    allowed = frozenset({"x", "y", "blur", "color"})
+    for key in val.kwargs:
+        if key not in allowed:
+            raise NwikiError(f"unknown Shadow arg {key!r}")
+    x = val.kwargs.get("x", 0)
+    y = val.kwargs.get("y", 0)
+    blur = val.kwargs.get("blur", 0)
+    for name, n in (("x", x), ("y", y), ("blur", blur)):
+        if not isinstance(n, (int, float)):
+            raise NwikiError(f"Shadow.{name} must be a number")
+    if float(blur) < 0:
+        raise NwikiError("Shadow.blur must be >= 0")
+    parts = [
+        f"{_num_str(x)}px",
+        f"{_num_str(y)}px",
+        f"{_num_str(blur)}px",
+    ]
+    color_val = val.kwargs.get("color")
+    if color_val is not None:
+        parts.append(_paint_css(color_val, lower=True))
+    return " ".join(parts)
 
 
 def _radius_css(val) -> str:
@@ -867,12 +901,17 @@ def render_image(el: Element) -> str:
     markup = (
         f"[[{inner}|{'&'.join(opts)}]]" if opts else f"[[{inner}]]"
     )
-    # namuwiki [[파일:…]] has no CSS border option — wrap like a mini Box.
+    # namuwiki [[파일:…]] has no CSS border/shadow — wrap like a mini Box.
+    wrap: list[str] = []
     if el.attrs.get("border") is not None:
+        wrap.append(f"border: {_border_css(el.attrs['border'])}")
+    if el.attrs.get("shadow") is not None:
+        wrap.append(f"box-shadow: {_shadow_css(el.attrs['shadow'])}")
+    if wrap:
         style = (
             "display: inline-block; "
-            f"border: {_border_css(el.attrs['border'])}; "
-            "box-sizing: border-box"
+            + "; ".join(wrap)
+            + "; box-sizing: border-box"
         )
         return '{{{#!wiki style="' + style + '"\n' + markup + "\n}}}"
     return markup

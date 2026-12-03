@@ -234,16 +234,16 @@
 <!-- 이미지 -->
 /*
     1) "파일:파일명.png" 형식으로, 위키에 업로드된 파일을 불러오는 경우 사용
-    <Image fileName=String width=LayoutLength? height=LayoutLength? border=Border?>
+    <Image fileName=String width=LayoutLength? height=LayoutLength? border=Border? shadow=Shadow?>
 
     2) 외부 URL 형식으로, 외부에서 이미지를 불러오는 경우 사용
-    <Image src=URL width=LayoutLength? height=LayoutLength? border=Border?>
+    <Image src=URL width=LayoutLength? height=LayoutLength? border=Border? shadow=Shadow?>
 
     - 앞부분 파일 경로(또는 src)는 필수며, 뒤에 레이아웃 관련 속성은 선택사항이다.
     - 기본은 width만 지정하고 height는 생략해 비율을 유지한다.
     - width·height를 함께 주면 빌드 시 width=…&height=… 형태로 직렬화한다.
-    - border: Box와 동일 `Border(…)`. 위키 파일 옵션에 border가 없어
-      `{{{#!wiki style="display:inline-block; border:…"}}}` 래퍼로 직렬화.
+    - border / shadow: Box와 동일. 위키 파일 옵션에 없어
+      `{{{#!wiki style="display:inline-block; border:…; box-shadow:…"}}}` 래퍼로 직렬화.
 
     - 크기 관련 속성은 다음과 같다.
 
@@ -274,7 +274,8 @@
     <Image fileName="프로필.jpg" width=LayoutLength(100 .percent) />
     <Image fileName="프로필.jpg" width=LayoutLength(100) height=LayoutLength(80) />
     <Image fileName="커버.jpg" width=LayoutLength(100 .percent)
-      border=Border(width=1 style=.solid color=#000) />
+      border=Border(width=1 style=.solid color=#000)
+      shadow=Shadow(x=2 y=4 blur=8 color=HexColor("#000")) />
 */
 
 <!-- 링크 -->
@@ -433,6 +434,13 @@
     - color 생략 시 currentColor (예: border-bottom: 1px solid)
     - style: .solid | .none | .dashed | .dotted (기본 .solid)
 
+    2b) Shadow (Box·Image only → box-shadow)
+    Shadow(x=2 y=0 blur=4 color=HexColor?)
+    - x / y / blur: 숫자(px). 생략 시 0. blur ≥ 0.
+    - color: HexColor / RgbaColor / DesignSystem 토큰. 생략 시 CSS currentColor.
+    - 라벨 인자만 (`x=` `y=` `blur=` `color=`). Text 등에는 불가.
+    - 예: `shadow=Shadow(x=2 y=4 blur=8 color=RgbaColor(0 0 0 0.25))`
+
     3) CornerRadius
     - 숫자 또는 LayoutLength → border-radius (px / %)
 
@@ -500,6 +508,7 @@
       margin=Spacing? padding=Spacing?
       border=Border? borderTop=Border? borderRight=Border? borderBottom=Border? borderLeft=Border?
       borderRadius=CornerRadius?
+      shadow=Shadow?
       bgColor=HexColor|RgbaColor?
       background=LinearGradient|RadialGradient|RepeatingLinearGradient|ConicGradient|[Gradient…]?
       opacity=Float?   // 0...1 → opacity: N

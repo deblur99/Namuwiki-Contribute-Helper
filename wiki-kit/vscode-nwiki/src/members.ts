@@ -40,6 +40,8 @@ export const TYPE_DOCS: Record<string, string> = {
   Spacing:
     "CSS margin/padding. 일부 변만(`top=4`) → longhand만; 미지정 축은 0으로 채우지 않음.",
   Border: "`Border(width=1 style=.solid)` — width 0이면 `border: none`.",
+  Shadow:
+    "`Shadow(x= y= blur= color=?)` — Box·Image `box-shadow`. 숫자=px, color 생략 시 currentColor.",
   RgbaColor: "CSS `rgba()` — wiki style / 그라데이션 투명도.",
   LinearGradient: "선형 그라데이션. 방향 enum + 색 스톱.",
   ConicGradient: "원뿔 그라데이션. from·atX·atY + ColorStop(at=deg).",
@@ -345,6 +347,24 @@ export const TYPE_MEMBERS: Record<string, TypeInfo> = {
         kind: "init",
         insert: "Border(width=0)",
         detail: "→ border: none",
+      },
+    ],
+  },
+  Shadow: {
+    name: "Shadow",
+    members: [
+      {
+        name: "init",
+        kind: "init",
+        insert:
+          'Shadow(x=${1:2} y=${2:4} blur=${3:8} color=HexColor("${4:#000}"))',
+        detail: "init(x:y:blur:color:)",
+      },
+      {
+        name: "soft",
+        kind: "init",
+        insert: "Shadow(x=0 y=2 blur=4)",
+        detail: "offset + blur only",
       },
     ],
   },

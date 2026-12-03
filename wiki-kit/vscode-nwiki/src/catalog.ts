@@ -68,6 +68,7 @@ export const TAG_ATTR_SPEC: Record<string, Record<string, AttrReq>> = {
     width: { kind: "optional" },
     height: { kind: "optional" },
     border: { kind: "optional" },
+    shadow: { kind: "optional" },
   },
   Link: {
     toDocument: { kind: "oneOf", group: "linkTarget" },
@@ -99,6 +100,7 @@ export const TAG_ATTR_SPEC: Record<string, Record<string, AttrReq>> = {
       "borderBottom",
       "borderLeft",
       "borderRadius",
+      "shadow",
       "bgColor",
       "background",
       "opacity",
@@ -196,6 +198,8 @@ export const ATTR_DOCS: Record<string, string> = {
   borderBottom: "아랫변 테두리 (`Border`).",
   borderLeft: "왼변 테두리 (`Border`).",
   borderRadius: "모서리 둥글기 (길이 / CSS).",
+  shadow:
+    "그림자 (`Shadow(x= y= blur= color=?)`). Box·Image → CSS `box-shadow`.",
   opacity: "불투명도 0…1 (CSS opacity).",
   display:
     "표시 방식. 생략 시 `.flex`. (`.block` / `.inline` / `.inlineBlock` / `.inlineFlex` / `.flex`).",
@@ -227,12 +231,13 @@ const TAG_SUMMARIES: Record<string, string> = {
   TableColumn: "표 칸.",
   Text: "인라인/본문 텍스트. `wordBreak=.keepAll` → 공백 기준 줄바꿈. `bgColor` → 글자폭 배경.",
   TitleText: "강조 제목 텍스트 (`{{{+1 '''…'''}}}`).",
-  Image: "파일 이미지. width/height + optional border(`Border`).",
+  Image:
+    "파일 이미지. width/height + optional border(`Border`)·shadow(`Shadow`).",
   Link: "문서·외부 링크. `weight=.bold` → `'''[[…]]'''` (라벨 Text weight와 다름).",
   Comment: "위키 각주 `[* …]`.",
   Space: "공백 한 칸.",
   br: "`[br]` 줄바꿈.",
-  Box: "`{{{#!wiki style}}}` 레이아웃 박스. 기본 flex+column·`gap`. 전경·텍스트 스타일(`color`/`textAlign`/…)은 Text·TitleText 등 자식에.",
+  Box: "`{{{#!wiki style}}}` 레이아웃 박스. 기본 flex+column·`gap`. `shadow=Shadow(…)`. 전경·텍스트 스타일(`color`/`textAlign`/…)은 Text·TitleText 등 자식에.",
   Grid:
     "격자. cellMinWidth로 좁은 폭 줄바꿈. margin/padding, border, dividerColor+gap, bgColor, width·align.",
   Folding: "`{{{#!folding}}}` 접기.",
@@ -264,6 +269,8 @@ export const VALUE_SNIPPETS = [
   "Spacing(top=10 horizontal=.auto)",
   "Border(width=1 style=.solid)",
   "Border(width=0)",
+  'Shadow(x=2 y=4 blur=8 color=HexColor("#000"))',
+  "Shadow(x=0 y=2 blur=4)",
   'LinearGradient(.toRight HexColor("#FFB9B9") HexColor("#FFFDBB"))',
   'ColorStop(HexColor("#AFEEEE") at=65)',
   'RadialGradient(.circle atX=50 atY=0 HexColor("#000") ColorStop(.transparent at=30))',

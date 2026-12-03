@@ -6,6 +6,7 @@ export const RESERVED_TYPES = new Set([
   "TextSize",
   "Spacing",
   "Border",
+  "Shadow",
   "ColorStop",
   "LinearGradient",
   "RepeatingLinearGradient",

@@ -92,7 +92,14 @@ def _walk(
             )
         if fn is None and src is None:
             raise NwikiError("Image requires fileName or src")
+        _validate_shadow_attr(el)
+    if el.attrs.get("shadow") is not None and el.name not in ("Box", "Image"):
+        raise NwikiError(
+            "shadow is Box/Image-only (box-shadow)",
+            index=el.attr_starts.get("shadow", el.tag_start),
+        )
     if el.name == "Box":
+        _validate_shadow_attr(el)
         for banned in (
             "color",
             "textAlign",
@@ -197,6 +204,33 @@ def _validate_grid(el: Element) -> None:
         raise NwikiError(
             f"Grid has {n} children but capacity is {cols}×{rows}={cap}"
         )
+
+
+def _validate_shadow_attr(el: Element) -> None:
+    val = el.attrs.get("shadow")
+    if val is None:
+        return
+    idx = el.attr_starts.get("shadow", el.tag_start)
+    if not isinstance(val, CallExpr) or val.name != "Shadow":
+        raise NwikiError("shadow expected Shadow(...)", index=idx)
+    if val.args:
+        raise NwikiError(
+            "Shadow uses labeled args only: x= y= blur= color=",
+            index=idx,
+        )
+    allowed = frozenset({"x", "y", "blur", "color"})
+    for key in val.kwargs:
+        if key not in allowed:
+            raise NwikiError(f"unknown Shadow arg {key!r}", index=idx)
+    for name in ("x", "y", "blur"):
+        n = val.kwargs.get(name)
+        if n is None:
+            continue
+        if not isinstance(n, (int, float)):
+            raise NwikiError(f"Shadow.{name} must be a number", index=idx)
+    blur = val.kwargs.get("blur")
+    if blur is not None and isinstance(blur, (int, float)) and float(blur) < 0:
+        raise NwikiError("Shadow.blur must be >= 0", index=idx)
 
 
 def _enum_attr_name(val) -> str:

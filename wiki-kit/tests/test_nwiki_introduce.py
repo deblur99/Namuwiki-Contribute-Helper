@@ -106,6 +106,43 @@ class IntroduceGoldenTest(unittest.TestCase):
         )
         render_document(doc_list)
 
+    def test_box_image_shadow(self) -> None:
+        from engine.nwiki.errors import NwikiError
+        from engine.nwiki.parser import parse_document
+        from engine.nwiki.render import render_document
+        from engine.nwiki.validate import validate_document
+
+        doc = parse_document(
+            """
+<template>
+  <Box shadow=Shadow(x=2 y=0 blur=4 color=#222)>
+    <Text text="a" />
+  </Box>
+  <Image fileName="c.png" width=LayoutLength(80)
+    shadow=Shadow(x=0 y=2 blur=8 color=HexColor("#000")) />
+</template>
+"""
+        )
+        validate_document(doc)
+        out = render_document(doc)
+        self.assertIn("box-shadow: 2px 0px 4px #222", out)
+        self.assertIn("box-shadow: 0px 2px 8px #000", out)
+        self.assertIn("[[파일:c.png|width=80]]", out)
+
+        with self.assertRaises(NwikiError) as cm:
+            bad = parse_document(
+                '<template><Text text="x" shadow=Shadow(x=1 y=1) /></template>'
+            )
+            validate_document(bad)
+        self.assertIn("Box/Image-only", str(cm.exception))
+
+        with self.assertRaises(NwikiError) as cm_blur:
+            bad2 = parse_document(
+                '<template><Box shadow=Shadow(blur=-1)><Text text="x" /></Box></template>'
+            )
+            validate_document(bad2)
+        self.assertIn("blur", str(cm_blur.exception))
+
     def test_component_inner_error_points_at_call_site(self) -> None:
         """Errors inside ProfileTable.nwiki underline <ProfileTable> in the parent."""
         import tempfile

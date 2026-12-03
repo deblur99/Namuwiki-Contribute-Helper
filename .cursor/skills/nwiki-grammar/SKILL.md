@@ -109,8 +109,8 @@ props {
 |-------|----------|
 | `Table` / Row / Column | `\|\|` 표. display 없음. Row 직속은 Column만. 격자 배치는 칸 안 Grid/Box |
 | `Text` / `TitleText` | 본문 / `{{{+1 '''…'''}}}`. `weight`/`decoration`/`color` |
-| `Link` / `Image` | `[[문서]]` / `[[파일:…]]`. Link `weight=.bold` → `'''[[…]]'''` (라벨 Text weight와 다름) |
-| `Box` | `#!wiki style` 레이아웃. 기본 flex+column·`gap`. 글자색은 자식에 |
+| `Link` / `Image` | `[[문서]]` / `[[파일:…]]`. Image `border`/`shadow`. Link `weight=.bold` → `'''[[…]]'''` |
+| `Box` | `#!wiki style` 레이아웃. 기본 flex+column·`gap`. `shadow=Shadow(x= y= blur= color=?)`. 글자색은 자식에 |
 | `Grid` | 격자. `cellMinWidth`로 좁은 폭 줄바꿈. `margin`/`padding`, `border`, `dividerColor`+`gap`, `bgColor`, `width`/`align` |
 | `Comment` | `##` 접미 |
 
@@ -119,6 +119,7 @@ props {
 - `HexColor` — `#RGB`/`#RRGGBB`만; 알파 hex 금지 → `RgbaColor` / opacity
 - `HexColor(light="#…" dark="#…")` — 호출 인자는 **공백 + `=`** (`light:…` / `,` 금지). `,`는 `[…]`만
 - `LayoutLength(100)` / `LayoutLength(100 .percent)`
+- `Shadow(x=2 y=4 blur=8 color=HexColor("#000"))` — Box·Image `box-shadow` only
 - `ConicGradient(from=… atX=… atY=… ColorStop(… at=deg))` — conic 스톱은 deg; `#!style` 없음
 - enum: `.right`, `.bold`, `.percent` …
 - 보간: `"${props.name}"`, `"${DesignSystem.accentColor}"`
