@@ -179,7 +179,6 @@
         case regular = 400
         case normal = 400
         case medium = 500
-        case semiBold = 600
         case bold = 700
         case extraBold = 800
         case black = 900
@@ -734,8 +733,8 @@
 
     작성 스타일
     - document / frame / category / include / includeFrame / import 는 top-level 한 줄에 하나.
-    - <script> 금지. <template> 필수. props { } 도 top-level. extension / let 선언 없음.
-    - 권장 순서: document|frame → import → props → 분류 → include → <template>.
+    - <script> 금지. <template> 필수. props { } / stub { } 도 top-level. extension / let 선언 없음.
+    - 권장 순서: document|frame → import → props → 분류 → include → <template> → stub(하단).
     - 공유 토큰은 .json + import. 예약 타입(HexColor 등)만 template에서 호출. 임의 타입/enum 선언 금지.
 */
 
@@ -766,11 +765,19 @@
     - bare `age` → optional string. call-site → ${props.*} / ForEach in=props.albumList.
     - <script> / let props 맵 금지. map/filter/reduce 파이프라인 없음.
 
+    9b) stub { album: { title: "…", tracks: ["A"] } }
+    - standalone 컴포넌트 미리보기용 테스트 시드. 키 = props 이름. 값은 literal만
+      (string / number / bool / list / nested object). `${…}` · member 금지.
+    - 권장 위치: </template> 아래. stub 키가 props에 없으면 오류.
+    - stub 없이 map/list 필드를 쓰면 빌드 오류(unknown field 등).
+      에디터는 stub { } 안내 + Quick Fix(생성/필드 추가)를 띄운다.
+    - `<stub>` 태그 아님. CommonFrame `.stub`(토막글)과 별개.
+
     10) DesignSystem / JSON 토큰 (extension 없음)
     - design-system.json: string | { "light", "dark" } (색만). CSV 금지.
     - secondaryColor: 보조 글자색(회색, UIKit/SwiftUI secondary). 본문 기본색(primary)은
       color 미지정 시 위키 기본 — primary 토큰은 두지 않음.
-    - 그 외 JSON (info.json 등): string | string[] | object (깊이 ≤3).
+    - 그 외 JSON (info.json 등): string | string[] | object (깊이 ≤5).
     - 페인트: DesignSystem.key | HexColor(light= dark=) | .hex | HexColor.white | bare #222.
 
     11) ForEach (컬렉션 순회만)
@@ -780,10 +787,15 @@
       · key/value: in + key + value 필수. 배열→key=인덱스 문자열·value=원소;
         객체→key/value. 중첩 ForEach 허용.
       · item: in + item 필수; key/value 금지; in=은 **배열만** (원소만 바인딩).
+    - 바인딩 값이 객체(map)이면 필드 경로: `album.title`, `album.tracks`,
+      `props.album.title` (한 단계씩 dict 키). `ForEach in=album.tracks` 가능.
+    - import한 컴포넌트는 루트뿐 아니라 ForEach 안에서도 펼침 (`album=album` 등 로컬 전달).
+    - `ForEach in=Albums`처럼 JSON import 바인딩 전체(객체)를 in=에 쓸 수 있음.
     - ClosedRange `0...N` / count= 없음. map/filter/reduce 없음.
     - resolve 시 형제 노드로 펼침.
 
     import Info from "./data/info.json"
+    import Albums from "./data/album-list.json"
     <template>
       <ForEach in=["러브레터", "Forest"] item=title>
         <Text text="${title}" />
@@ -792,6 +804,12 @@
         <Text text="${section}" />
         <ForEach in=albums item=title>
           <Text text="${title}" />
+        </ForEach>
+      </ForEach>
+      <ForEach in=Albums key=id value=album>
+        <Text text="${album.title}" />
+        <ForEach in=album.tracks item=track>
+          <Text text="${track.name}" />
         </ForEach>
       </ForEach>
     </template>

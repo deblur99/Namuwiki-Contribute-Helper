@@ -77,11 +77,12 @@ props {
 ```
 
 - `<script>` 금지. `<template>` 필수. `extension` / 실행 `let` / 임의 타입 선언 없음.
-- top-level: `document` / `frame` / `import` / `category` / `include` / `includeFrame` / `props`
+- top-level: `document` / `frame` / `import` / `category` / `include` / `includeFrame` / `props` / `stub` (하단 테스트 시드)
 - `import Name from "path"` — DesignSystem JSON→`string`|`{light,dark}`; 그 외 JSON→`string`|`list`|`object`(깊이≤3); `.nwiki`→태그명
 - 페인트: `DesignSystem.key` / `HexColor(light= dark=)` / `.hex` / `HexColor.white` / bare `#222`
 - 순회: `in`+`key`+`value` 또는 배열 전용 `in`+`item`; 인라인 `in=["a","b"]` OK. ClosedRange/`0...N` 없음. **map/filter/reduce 없음**
 - props: `name: required` | `albumList: map` | `items: list` | bare optional string
+- stub (standalone 미리보기): `stub { album: { title: "…" } }` — props 키에 literal 값. 없으면 필드 접근은 빌드 오류 + 에디터 안내/Quick Fix
 
 ## 위키 개념 ↔ nwiki
 
