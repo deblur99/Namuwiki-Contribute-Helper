@@ -84,6 +84,7 @@ def resolve_imports(
         asset_bindings=dict(assets),
         document_name=doc.document_name,
         prop_decls=dict(doc.prop_decls),
+        stub_data=dict(doc.stub_data),
     )
 
     imports = component_import_names(doc)
@@ -113,39 +114,36 @@ def resolve_imports(
                 return loaded[name]
         raise NwikiError(f"cannot resolve import({name})")
 
-    for el in doc.template:
-        if el.name in imports:
-            stmt = imports[el.name]
-            site = el.tag_start
-            try:
-                comp = load_component(el.name, stmt)
-                props = _bind_component_props(
-                    comp.prop_decls, el, namespaces, assets, {}
-                )
-            except NwikiError as e:
-                raise _remap_to_call_site(e, el) from e
-            merged_ns = {**namespaces, **comp.data_namespaces}
-            merged_assets = {**assets, **comp.asset_bindings}
-            tree = deepcopy(comp.template)
-            if site is not None:
-                _stamp_diag_site(tree, site)
-            out.template.extend(
-                _resolve_nodes(tree, props, merged_ns, merged_assets, {})
-            )
-        else:
-            out.template.append(deepcopy(el))
+    for name, stmt in imports.items():
+        load_component(name, stmt)
+
+    out.template = [deepcopy(el) for el in doc.template]
 
     # Page-level namespaces + seed declared props (standalone component file).
+    # Prefer stub { } test data; bare map/list seeds are empty (field walks error).
+    stub = out.stub_data
+    for key in stub:
+        if key not in out.prop_decls:
+            raise NwikiError(
+                f"unknown stub key {key!r} (not in props {{ }})"
+            )
     page_props: dict[str, Any] = {}
     for name, decl in out.prop_decls.items():
-        if decl.kind == "list":
+        if name in stub:
+            page_props[name] = stub[name]
+        elif decl.kind == "list":
             page_props[name] = []
         elif decl.kind == "map":
             page_props[name] = {}
         else:
             page_props[name] = ""
     out.template = _resolve_nodes(
-        out.template, page_props, namespaces, assets, {}
+        out.template,
+        page_props,
+        namespaces,
+        assets,
+        {},
+        components=loaded,
     )
 
     return out
@@ -171,6 +169,7 @@ def _expand_foreach(
     data_namespaces: dict,
     asset_bindings: dict[str, str],
     locals_: dict[str, Any],
+    components: dict[str, Document],
 ) -> list[Element]:
     if "in" not in el.attrs or el.attrs["in"] is None:
         raise NwikiError("ForEach requires in=", index=el.tag_start)
@@ -203,7 +202,12 @@ def _expand_foreach(
             body = deepcopy(el.children)
             out.extend(
                 _resolve_nodes(
-                    body, props, data_namespaces, asset_bindings, scope
+                    body,
+                    props,
+                    data_namespaces,
+                    asset_bindings,
+                    scope,
+                    components=components,
                 )
             )
         return out
@@ -231,9 +235,47 @@ def _expand_foreach(
         scope = {**locals_, key_name: k, value_name: v}
         body = deepcopy(el.children)
         out.extend(
-            _resolve_nodes(body, props, data_namespaces, asset_bindings, scope)
+            _resolve_nodes(
+                body,
+                props,
+                data_namespaces,
+                asset_bindings,
+                scope,
+                components=components,
+            )
         )
     return out
+
+
+def _expand_component_call(
+    el: Element,
+    comp: Document,
+    data_namespaces: dict,
+    asset_bindings: dict[str, str],
+    locals_: dict[str, Any],
+    components: dict[str, Document],
+) -> list[Element]:
+    """Inline an imported component call (top-level or inside ForEach)."""
+    site = el.tag_start
+    try:
+        props = _bind_component_props(
+            comp.prop_decls, el, data_namespaces, asset_bindings, locals_
+        )
+    except NwikiError as e:
+        raise _remap_to_call_site(e, el) from e
+    merged_ns = {**data_namespaces, **comp.data_namespaces}
+    merged_assets = {**asset_bindings, **comp.asset_bindings}
+    tree = deepcopy(comp.template)
+    if site is not None:
+        _stamp_diag_site(tree, site)
+    return _resolve_nodes(
+        tree,
+        props,
+        merged_ns,
+        merged_assets,
+        {},
+        components=components,
+    )
 
 
 def _resolve_nodes(
@@ -242,13 +284,33 @@ def _resolve_nodes(
     data_namespaces: dict,
     asset_bindings: dict[str, str],
     locals_: dict[str, Any],
+    *,
+    components: dict[str, Document] | None = None,
 ) -> list[Element]:
+    components = components or {}
     result: list[Element] = []
     for el in nodes:
         if el.name == "ForEach":
             result.extend(
                 _expand_foreach(
-                    el, props, data_namespaces, asset_bindings, locals_
+                    el,
+                    props,
+                    data_namespaces,
+                    asset_bindings,
+                    locals_,
+                    components,
+                )
+            )
+            continue
+        if el.name in components:
+            result.extend(
+                _expand_component_call(
+                    el,
+                    components[el.name],
+                    data_namespaces,
+                    asset_bindings,
+                    locals_,
+                    components,
                 )
             )
             continue
@@ -257,7 +319,12 @@ def _resolve_nodes(
                 v, props, data_namespaces, asset_bindings, locals_
             )
         el.children = _resolve_nodes(
-            el.children, props, data_namespaces, asset_bindings, locals_
+            el.children,
+            props,
+            data_namespaces,
+            asset_bindings,
+            locals_,
+            components=components,
         )
         result.append(el)
     return result
@@ -385,6 +452,20 @@ def _lookup_data_key(ns: dict, root: str, key: str):
     return ns[key]
 
 
+def _walk_fields(cur: Any, keys: list[str], *, path: str) -> Any:
+    """Descend one object field at a time (album.title, props.album.tracks)."""
+    for key in keys:
+        if not isinstance(cur, dict):
+            raise NwikiError(
+                f"cannot access .{key} on {type(cur).__name__} ({path})"
+            )
+        if key not in cur:
+            raise NwikiError(f"unknown field {path}.{key}")
+        cur = cur[key]
+        path = f"{path}.{key}"
+    return cur
+
+
 def _subst_value(
     val,
     props: dict[str, Any],
@@ -458,30 +539,60 @@ def _subst_expr(
     locals_: dict[str, Any] | None = None,
 ):
     locals_ = locals_ or {}
-    # Loop locals / bare names: albums, section, i
+    # Loop locals / bare names / whole JSON ns: albums, section, Albums
     if isinstance(expr, EnumRef):
         if expr.name in locals_:
             return locals_[expr.name]
         if expr.name in asset_bindings:
             return asset_bindings[expr.name]
+        if expr.name in data_namespaces:
+            return data_namespaces[expr.name]
         return expr
-    if isinstance(expr, MemberAccess) and len(expr.parts) == 1:
-        name = expr.parts[0]
-        if name in locals_:
-            return locals_[name]
-        if name in asset_bindings:
-            return asset_bindings[name]
-    if isinstance(expr, MemberAccess) and len(expr.parts) == 2:
-        root, key = expr.parts[0], expr.parts[1]
-        if root == "props":
-            if key not in props:
-                raise NwikiError(f"unknown prop {key!r}")
-            return props[key]
+    if isinstance(expr, MemberAccess):
+        parts = expr.parts
+        if len(parts) == 1:
+            name = parts[0]
+            if name in locals_:
+                return locals_[name]
+            if name in asset_bindings:
+                return asset_bindings[name]
+            if name in data_namespaces:
+                return data_namespaces[name]
+            return expr
+
+        root = parts[0]
+        # HexColor.white / .transparent — leave for paint
         if root == "HexColor":
             return expr
+
+        if root == "props":
+            if len(parts) < 2:
+                raise NwikiError("props requires a field (props.name)")
+            key = parts[1]
+            if key not in props:
+                raise NwikiError(f"unknown prop {key!r}")
+            return _walk_fields(
+                props[key], parts[2:], path=f"props.{key}"
+            )
+
+        if root in locals_:
+            return _walk_fields(
+                locals_[root], parts[1:], path=root
+            )
+
         if root in data_namespaces:
-            return _lookup_data_key(data_namespaces[root], root, key)
-        # locals.root as map? not dotted; Info.albumList only
+            if len(parts) < 2:
+                raise NwikiError(
+                    f"data namespace {root!r} requires a key "
+                    f"({root}.field)"
+                )
+            head = _lookup_data_key(
+                data_namespaces[root], root, parts[1]
+            )
+            return _walk_fields(
+                head, parts[2:], path=f"{root}.{parts[1]}"
+            )
+
         raise NwikiError(
             f"unknown data namespace {root!r} "
             f'(import {root} from "….json" or use DesignSystem.*)'

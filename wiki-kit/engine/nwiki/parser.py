@@ -4,7 +4,14 @@ from __future__ import annotations
 
 import re
 
-from .ast import CallStmt, Document, Element, EnumRef, PropDecl
+from .ast import (
+    CallStmt,
+    Document,
+    Element,
+    EnumRef,
+    InterpString,
+    PropDecl,
+)
 from .errors import NwikiError
 from .expr import (
     parse_attr_value,
@@ -12,6 +19,7 @@ from .expr import (
     parse_ident,
     parse_interp_string_content,
     parse_string,
+    parse_value,
     skip_ws,
 )
 
@@ -123,6 +131,7 @@ _PROPS_BLOCK = re.compile(
     r"\bprops\s*\{([^{}]*)\}",
     re.DOTALL,
 )
+_STUB_HEAD = re.compile(r"\bstub\s*\{", re.DOTALL)
 
 
 def reject_extension(cleaned: str) -> None:
@@ -211,6 +220,105 @@ def _in_blocked(pos: int, ranges: list[tuple[int, int]]) -> bool:
     return any(a <= pos < b for a, b in ranges)
 
 
+def _match_braced_block(cleaned: str, open_brace: int) -> int:
+    """Return index just past the matching `}` for `{` at open_brace."""
+    if open_brace >= len(cleaned) or cleaned[open_brace] != "{":
+        raise NwikiError("expected '{'", index=open_brace)
+    depth = 0
+    i = open_brace
+    in_dq = False
+    in_sq = False
+    while i < len(cleaned):
+        ch = cleaned[i]
+        if in_dq:
+            if ch == "\\" and i + 1 < len(cleaned):
+                i += 2
+                continue
+            if ch == '"':
+                in_dq = False
+            i += 1
+            continue
+        if in_sq:
+            if ch == "\\" and i + 1 < len(cleaned):
+                i += 2
+                continue
+            if ch == "'":
+                in_sq = False
+            i += 1
+            continue
+        if ch == '"':
+            in_dq = True
+            i += 1
+            continue
+        if ch == "'":
+            in_sq = True
+            i += 1
+            continue
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return i + 1
+        i += 1
+    raise NwikiError("unterminated stub { … }", index=open_brace)
+
+
+def _stub_literal(val, *, index: int):
+    """Coerce parsed stub values to plain literals (no expr / members)."""
+    if isinstance(val, (str, int, float, bool)) or val is None:
+        return val
+    if isinstance(val, InterpString):
+        parts: list[str] = []
+        for p in val.parts:
+            if p.kind != "literal":
+                raise NwikiError(
+                    "stub values must be literals (no ${…})",
+                    index=index,
+                )
+            parts.append(str(p.value))
+        return "".join(parts)
+    if isinstance(val, list):
+        return [_stub_literal(x, index=index) for x in val]
+    if isinstance(val, dict):
+        return {k: _stub_literal(v, index=index) for k, v in val.items()}
+    raise NwikiError(
+        "stub values must be string/number/bool/list/object literals",
+        index=index,
+    )
+
+
+def parse_stub_block(cleaned: str) -> dict:
+    """Parse top-level `stub { album: { title: \"…\" } }` (outside <template>)."""
+    blocked = _blocked_ranges(cleaned)
+    data: dict = {}
+    for m in _STUB_HEAD.finditer(cleaned):
+        if _in_blocked(m.start(), blocked):
+            continue
+        open_brace = m.end() - 1
+        end = _match_braced_block(cleaned, open_brace)
+        body = cleaned[open_brace:end]
+        # body is `{ … }` — parse as object literal
+        try:
+            obj, j = parse_value(body, 0)
+        except NwikiError as e:
+            raise _rebase_error(e, open_brace) from e
+        j = skip_ws(body, j)
+        if j < len(body):
+            raise NwikiError(
+                "trailing content in stub { … }",
+                index=open_brace + j,
+            )
+        if not isinstance(obj, dict):
+            raise NwikiError("stub body must be an object", index=open_brace)
+        lit = _stub_literal(obj, index=open_brace)
+        for key, val in lit.items():
+            if key in data:
+                raise NwikiError(f"duplicate stub key {key!r}", index=open_brace)
+            data[key] = val
+    return data
+
+
 def parse_import_from_stmts(cleaned: str) -> list[CallStmt]:
     """Parse `import Name from \"path\"` outside <template>."""
     blocked = _blocked_ranges(cleaned)
@@ -288,6 +396,7 @@ def parse_document(source: str, *, path: str | None = None) -> Document:
     doc.stmts = parse_import_from_stmts(cleaned)
     doc.stmts.extend(parse_top_level_calls(cleaned))
     doc.prop_decls = parse_props_block(cleaned)
+    doc.stub_data = parse_stub_block(cleaned)
 
     raw_body = tm.group(1)
     body = raw_body.strip()

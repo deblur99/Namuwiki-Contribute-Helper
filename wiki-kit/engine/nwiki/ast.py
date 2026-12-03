@@ -81,3 +81,5 @@ class Document:
     asset_bindings: dict[str, str] = field(default_factory=dict)
     document_name: str | None = None
     prop_decls: dict[str, PropDecl] = field(default_factory=dict)
+    # top-level `stub { album: { title: "…" } }` — standalone preview seeds
+    stub_data: dict[str, Any] = field(default_factory=dict)

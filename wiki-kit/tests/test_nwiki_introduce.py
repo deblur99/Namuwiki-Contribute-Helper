@@ -844,6 +844,77 @@ document("김마리(가수)/음반 목록")
             resolve_document(bad)
         self.assertIn("unknown prop", str(ctx3.exception))
 
+    def test_standalone_empty_map_without_stub_errors(self) -> None:
+        """Opening AlbumCard alone without stub: field walks are build errors."""
+        import tempfile
+        from pathlib import Path
+
+        from engine.nwiki.pipeline import build_nwiki
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            card = root / "AlbumCard.nwiki"
+            card.write_text(
+                "props {\n  album: map\n}\n"
+                "<template>\n"
+                '  <Text text="${props.album.cover}" />\n'
+                '  <Text text="${props.album.title}" />\n'
+                "  <ForEach in=props.album.tracks item=track>\n"
+                '    <Text text="${track.name}" />\n'
+                "  </ForEach>\n"
+                "</template>\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(NwikiError) as ctx:
+                build_nwiki(card)
+            self.assertIn("unknown field", str(ctx.exception))
+
+    def test_stub_block_seeds_standalone_props(self) -> None:
+        """stub { } literals seed page props for standalone preview."""
+        import tempfile
+        from pathlib import Path
+
+        from engine.nwiki.parser import parse_document
+        from engine.nwiki.pipeline import build_nwiki
+
+        src = (
+            "props {\n  album: map\n}\n"
+            "<template>\n"
+            '  <Text text="${props.album.title}" />\n'
+            '  <Text text="${props.album.cover}" />\n'
+            "</template>\n"
+            "stub {\n"
+            "  album: {\n"
+            '    title: "테스트 앨범",\n'
+            '    cover: "파일:cover.jpg"\n'
+            "  }\n"
+            "}\n"
+        )
+        doc = parse_document(src, path="AlbumCard.nwiki")
+        self.assertEqual(doc.stub_data["album"]["title"], "테스트 앨범")
+        self.assertEqual(doc.stub_data["album"]["cover"], "파일:cover.jpg")
+
+        with tempfile.TemporaryDirectory() as td:
+            card = Path(td) / "AlbumCard.nwiki"
+            card.write_text(src, encoding="utf-8")
+            out = build_nwiki(card)
+            self.assertIn("테스트 앨범", out)
+            self.assertIn("파일:cover.jpg", out)
+
+    def test_stub_unknown_key_errors(self) -> None:
+        from engine.nwiki.parser import parse_document
+        from engine.nwiki.resolve import resolve_document
+
+        doc = parse_document(
+            "props {\n  album: map\n}\n"
+            "<template><Text text=\"x\" /></template>\n"
+            'stub { missing: "nope" }\n',
+            path="x.nwiki",
+        )
+        with self.assertRaises(NwikiError) as ctx:
+            resolve_document(doc)
+        self.assertIn("unknown stub key", str(ctx.exception))
+
     def test_kimmarie_frame_json_in_script(self) -> None:
         frame = (
             ROOT.parent / "김마리" / "components" / "Frame.nwiki"
@@ -897,7 +968,7 @@ document("김마리(가수)/음반 목록")
         self.assertIn("{{{#222,#ddd a}}}", out)
         self.assertIn("{{{#abc b}}}", out)
         self.assertIn("{{{#fff c}}}", out)
-        self.assertIn("background: #ddd,#222", out)
+        self.assertIn("background: light-dark(#ddd, #222)", out)
 
     def test_design_system_object_color_token(self) -> None:
         """JSON {light,dark} → DesignSystem.key paint; CSV HexColor/JSON rejected."""
@@ -1101,6 +1172,106 @@ document("김마리(가수)/음반 목록")
             self.assertIn("'''EP'''", out)
             self.assertIn("B", out)
             self.assertIn("C", out)
+
+    def test_foreach_album_object_field_paths(self) -> None:
+        """Album JSON shape: ForEach value=album → album.title / album.tracks."""
+        import json
+        import tempfile
+        from pathlib import Path
+
+        from engine.nwiki.pipeline import build_nwiki
+
+        albums = {
+            "정규-1집": {
+                "title": "러브레터",
+                "released": "2023.10.30",
+                "tracks": [
+                    {"no": "1", "name": "오래도록 쓰여지게"},
+                    {"no": "2", "name": "신세계"},
+                ],
+            },
+            "EP-2집": {
+                "title": "청청",
+                "released": "2021.05.20",
+                "tracks": [{"no": "1", "name": "맑음"}],
+            },
+        }
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            data = root / "data"
+            data.mkdir()
+            (data / "album-list.json").write_text(
+                json.dumps(albums, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            (root / "AlbumCard.nwiki").write_text(
+                "props {\n  album: map\n}\n"
+                "<template>\n"
+                '  <Text text="${props.album.title}" weight=.bold />\n'
+                '  <Text text="${props.album.released}" />\n'
+                "  <ForEach in=props.album.tracks item=track>\n"
+                '    <Text text="${track.name}" />\n'
+                "  </ForEach>\n"
+                "</template>\n",
+                encoding="utf-8",
+            )
+            page = root / "page.nwiki"
+            page.write_text(
+                'import Albums from "./data/album-list.json"\n'
+                'import AlbumCard from "./AlbumCard.nwiki"\n'
+                "<template>\n"
+                "  <ForEach in=Albums key=id value=album>\n"
+                '    <Text text="${album.title}" />\n'
+                "    <ForEach in=album.tracks item=track>\n"
+                '      <Text text="${track.no}-${track.name}" />\n'
+                "    </ForEach>\n"
+                "    <AlbumCard album=album />\n"
+                "  </ForEach>\n"
+                "</template>\n",
+                encoding="utf-8",
+            )
+            out = build_nwiki(page)
+            self.assertIn("러브레터", out)
+            self.assertIn("청청", out)
+            self.assertIn("1-오래도록 쓰여지게", out)
+            self.assertIn("2-신세계", out)
+            self.assertIn("1-맑음", out)
+            self.assertIn("'''러브레터'''", out)
+            self.assertIn("2023.10.30", out)
+            self.assertIn("오래도록 쓰여지게", out)
+
+    def test_foreach_unknown_album_field_errors(self) -> None:
+        import json
+        import tempfile
+        from pathlib import Path
+
+        from engine.nwiki.errors import NwikiError
+        from engine.nwiki.pipeline import build_nwiki
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            data = root / "data"
+            data.mkdir()
+            (data / "album-list.json").write_text(
+                json.dumps(
+                    {"a": {"title": "T", "tracks": []}},
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            page = root / "page.nwiki"
+            page.write_text(
+                'import Albums from "./data/album-list.json"\n'
+                "<template>\n"
+                "  <ForEach in=Albums key=id value=album>\n"
+                '    <Text text="${album.missing}" />\n'
+                "  </ForEach>\n"
+                "</template>\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(NwikiError) as ctx:
+                build_nwiki(page)
+            self.assertIn("unknown field", str(ctx.exception))
 
     def test_design_system_rejects_array(self) -> None:
         import json

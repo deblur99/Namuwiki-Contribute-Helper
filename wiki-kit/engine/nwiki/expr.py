@@ -79,7 +79,7 @@ def _starts_value(s: str, i: int) -> bool:
     if i >= len(s):
         return False
     ch = s[i]
-    if ch in "\"'#[.":
+    if ch in "\"'#[.{":
         return True
     if ch.isdigit() or (
         ch in "+-" and i + 1 < len(s) and s[i + 1].isdigit()
@@ -165,6 +165,9 @@ def parse_value(s: str, i: int):
     if s[i] == "[":
         return parse_list(s, i)
 
+    if s[i] == "{":
+        return parse_object(s, i)
+
     if s[i].isdigit() or (s[i] in "+-" and i + 1 < len(s) and s[i + 1].isdigit()):
         return parse_number(s, i)
 
@@ -211,6 +214,40 @@ def parse_list(s: str, i: int) -> tuple[list, int]:
         if i < len(s) and s[i] == "]":
             return items, i + 1
         raise NwikiError("expected ',' or ']' in list", index=i)
+
+
+def parse_object(s: str, i: int) -> tuple[dict, int]:
+    """Parse `{ key: value, … }` object literals (stub / nested values)."""
+    if i >= len(s) or s[i] != "{":
+        raise NwikiError("expected '{'", index=i)
+    i += 1
+    out: dict = {}
+    i = skip_ws(s, i)
+    if i < len(s) and s[i] == "}":
+        return out, i + 1
+    while True:
+        i = skip_ws(s, i)
+        if i >= len(s):
+            raise NwikiError("unterminated object literal", index=i)
+        key, i = parse_ident(s, i)
+        i = skip_ws(s, i)
+        if i >= len(s) or s[i] != ":":
+            raise NwikiError(
+                f"expected ':' after object key {key!r}",
+                index=i,
+            )
+        i += 1
+        val, i = parse_value(s, i)
+        if key in out:
+            raise NwikiError(f"duplicate object key {key!r}", index=i)
+        out[key] = val
+        i = skip_ws(s, i)
+        if i < len(s) and s[i] == ",":
+            i += 1
+            continue
+        if i < len(s) and s[i] == "}":
+            return out, i + 1
+        raise NwikiError("expected ',' or '}' in object", index=i)
 
 
 def _end_ident(s: str, i: int) -> bool:
