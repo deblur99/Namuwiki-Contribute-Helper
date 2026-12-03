@@ -1,6 +1,17 @@
 import * as path from "path";
 import * as vscode from "vscode";
 import { reorderPropsBlockText } from "./diagnostics";
+import {
+  buildStubSkeleton,
+  collectInPropsPaths,
+  collectPropsPaths,
+  ensureStubPath,
+  findStubBlock,
+  findTemplateBody,
+  formatStubBlock,
+  parseDocumentProps,
+  parseStubBody,
+} from "./stubSyntax";
 
 /** Extract import path from `cannot load import from "…": file not found`. */
 function importPathFromMessage(message: string): string | undefined {
@@ -128,6 +139,59 @@ export class NwikiQuickFixProvider implements vscode.CodeActionProvider {
         }
       }
 
+      if (code === "stub-missing") {
+        const text = document.getText();
+        const props = parseDocumentProps(text);
+        const templateBody = findTemplateBody(text);
+        const paths = collectPropsPaths(templateBody);
+        const inPaths = collectInPropsPaths(templateBody);
+        const data = buildStubSkeleton(props, paths, inPaths);
+        const block = formatStubBlock(data);
+        const insertAt = stubInsertOffset(text);
+        const action = new vscode.CodeAction(
+          "Create stub { } test data",
+          vscode.CodeActionKind.QuickFix
+        );
+        action.diagnostics = [diag];
+        action.isPreferred = true;
+        const edit = new vscode.WorkspaceEdit();
+        const prefix =
+          insertAt > 0 && text[insertAt - 1] !== "\n" ? "\n\n" : "\n";
+        edit.insert(document.uri, document.positionAt(insertAt), prefix + block);
+        action.edit = edit;
+        actions.push(action);
+      }
+
+      if (code.startsWith("stub-field-missing:")) {
+        const rest = code.slice("stub-field-missing:".length);
+        const asList = rest.endsWith(":list");
+        const fieldPath = asList ? rest.slice(0, -":list".length) : rest;
+        const text = document.getText();
+        const stub = findStubBlock(text);
+        if (stub && fieldPath) {
+          const parsed = parseStubBody(stub.body) ?? {};
+          const next = ensureStubPath(parsed, fieldPath, asList);
+          const block = formatStubBlock(next).replace(/\n$/, "");
+          const action = new vscode.CodeAction(
+            `Add stub field ${fieldPath}`,
+            vscode.CodeActionKind.QuickFix
+          );
+          action.diagnostics = [diag];
+          action.isPreferred = true;
+          const edit = new vscode.WorkspaceEdit();
+          edit.replace(
+            document.uri,
+            new vscode.Range(
+              document.positionAt(stub.start),
+              document.positionAt(stub.end)
+            ),
+            block
+          );
+          action.edit = edit;
+          actions.push(action);
+        }
+      }
+
       // Wrap suggestion when message mentions TableColumn
       if (/TableColumn/i.test(diag.message) || /TableRow/i.test(diag.message)) {
         const wrap = new vscode.CodeAction(
@@ -150,4 +214,11 @@ export class NwikiQuickFixProvider implements vscode.CodeActionProvider {
     }
     return actions;
   }
+}
+
+/** Insert stub after `</template>` when present; otherwise append. */
+function stubInsertOffset(text: string): number {
+  const m = /<\/template>/i.exec(text);
+  if (m) return m.index + m[0].length;
+  return text.length;
 }

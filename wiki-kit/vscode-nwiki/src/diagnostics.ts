@@ -18,6 +18,16 @@ import {
   parsePropsBody,
   sortPropsRequiredFirst,
 } from "./propsSyntax";
+import {
+  collectInPropsPaths,
+  collectPropsPaths,
+  findPropsBlock,
+  findStubBlock,
+  findTemplateBody,
+  parseDocumentProps,
+  parseStubBody,
+  stubHasPath,
+} from "./stubSyntax";
 
 /** `import Name from "path"` — any extension. */
 const IMPORT_FROM_RE =
@@ -87,6 +97,7 @@ export async function diagnose(doc: vscode.TextDocument): Promise<void> {
 
   diagnostics.push(...requiredAttrDiagnostics(doc));
   diagnostics.push(...propsOrderDiagnostics(doc));
+  diagnostics.push(...stubDiagnostics(doc));
 
   // Parser-backed diagnostics
   const parserDiags = await runParserDiagnostics(doc);
@@ -262,6 +273,59 @@ export function requiredAttrDiagnostics(
       d.code = hit.length === 0 ? "missing-oneof-attr" : "conflict-oneof-attr";
       diags.push(d);
     }
+  }
+  return diags;
+}
+
+/**
+ * Standalone preview: guide authors to add/complete `stub { }` test data.
+ */
+export function stubDiagnostics(doc: vscode.TextDocument): vscode.Diagnostic[] {
+  const text = doc.getText();
+  const props = parseDocumentProps(text);
+  if (!props.length) return [];
+
+  const propsBlock = findPropsBlock(text);
+  const stubBlock = findStubBlock(text);
+  const templateBody = findTemplateBody(text);
+  const paths = collectPropsPaths(templateBody);
+  const diags: vscode.Diagnostic[] = [];
+
+  if (!stubBlock) {
+    const range = propsBlock
+      ? new vscode.Range(
+          doc.positionAt(propsBlock.start),
+          doc.positionAt(propsBlock.end)
+        )
+      : new vscode.Range(doc.positionAt(0), doc.positionAt(0));
+    const d = new vscode.Diagnostic(
+      range,
+      "standalone 미리보기용으로 아래에 stub { } 테스트 데이터를 전달하세요",
+      vscode.DiagnosticSeverity.Warning
+    );
+    d.source = "nwiki";
+    d.code = "stub-missing";
+    diags.push(d);
+    return diags;
+  }
+
+  const data = parseStubBody(stubBlock.body);
+  const inPaths = collectInPropsPaths(templateBody);
+  for (const path of paths) {
+    if (stubHasPath(data, path)) continue;
+    // Prefer highlighting the first occurrence in the template.
+    const needle = `props.${path}`;
+    const idx = text.indexOf(needle);
+    const start = idx >= 0 ? idx : stubBlock.start;
+    const end = idx >= 0 ? idx + needle.length : stubBlock.end;
+    const d = new vscode.Diagnostic(
+      new vscode.Range(doc.positionAt(start), doc.positionAt(end)),
+      `stub에 ${path} 테스트 필드를 추가하세요`,
+      vscode.DiagnosticSeverity.Warning
+    );
+    d.source = "nwiki";
+    d.code = `stub-field-missing:${path}${inPaths.has(path) ? ":list" : ""}`;
+    diags.push(d);
   }
   return diags;
 }

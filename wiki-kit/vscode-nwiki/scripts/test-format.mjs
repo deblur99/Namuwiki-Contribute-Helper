@@ -42,19 +42,23 @@ const expected = `<template>
 
 assert.equal(out.replace(/\n+$/, "\n"), expected);
 
-const withOpenAngle = formatNwiki(`<Folding
+const withOpenAngle = formatNwiki(`<template>
+<Folding
   title="x"
 >
   <Text text="y" />
 </Folding>
+</template>
 `);
 assert.equal(
   withOpenAngle.replace(/\n+$/, "\n"),
-  `<Folding
-  title="x"
->
-  <Text text="y" />
-</Folding>
+  `<template>
+  <Folding
+    title="x"
+  >
+    <Text text="y" />
+  </Folding>
+</template>
 `
 );
 
@@ -65,24 +69,51 @@ assert.deepEqual(
   ['<Text text="a>b" />', "<Text"]
 );
 
-const glued = formatNwiki(`<Quote>
+const glued = formatNwiki(`<template>
+<Quote>
   <Text
     text="a"
     /><Text
     text="b"
   />
 </Quote>
+</template>
 `);
 assert.equal(
   glued.replace(/\n+$/, "\n"),
-  `<Quote>
-  <Text
-    text="a"
-  />
-  <Text
-    text="b"
-  />
-</Quote>
+  `<template>
+  <Quote>
+    <Text
+      text="a"
+    />
+    <Text
+      text="b"
+    />
+  </Quote>
+</template>
+`
+);
+
+const stubIn = `stub {
+album: {
+cover: "",
+listen: "",
+title: "",
+released: ""
+}
+}
+`;
+const stubOut = formatNwiki(stubIn);
+assert.equal(
+  stubOut.replace(/\n+$/, "\n"),
+  `stub {
+  album: {
+    cover: "",
+    listen: "",
+    title: "",
+    released: ""
+  }
+}
 `
 );
 

@@ -1,5 +1,5 @@
 /**
- * nwiki formatter: tag-tree indent, props braces outside <template>,
+ * nwiki formatter: tag-tree indent, props / stub braces outside <template>,
  * and region-aware comment style (HTML comments inside template; // and block
  * comments outside).
  */
@@ -9,8 +9,10 @@ import {
   parsePropsBody,
   sortPropsRequiredFirst,
 } from "./propsSyntax";
+import { formatStubBlock, parseStubBody } from "./stubSyntax";
 
 const BRACE_OPEN_RE = /^(props)\s*\{(.*)$/;
+const STUB_OPEN_RE = /^stub\s*\{(.*)$/;
 
 /** Format props body lines with required-first order when parseable. */
 function formatPropsBodyLines(items: string[]): string[] {
@@ -39,6 +41,8 @@ export function formatNwiki(text: string): string {
   let cBlockBuf: string[] = [];
   let braceMode: null | { head: string; baseDepth: number; body: string[] } =
     null;
+  /** Collecting a (possibly nested) top-level `stub { … }` block. */
+  let stubMode: null | { depth: number; buf: string[] } = null;
 
   const flushHtmlBlock = () => {
     const body = htmlBlockBuf.join("\n");
@@ -163,6 +167,17 @@ export function formatNwiki(text: string): string {
       continue;
     }
 
+    // ---- stub { … } outside template (nested objects keep indent) ----
+    if (stubMode) {
+      stubMode.buf.push(trimmed);
+      stubMode.depth += braceDelta(trimmed);
+      if (stubMode.depth <= 0) {
+        out.push(...formatCollectedStub(stubMode.buf.join("\n")));
+        stubMode = null;
+      }
+      continue;
+    }
+
     // ---- brace block (props) outside template ----
     if (braceMode) {
       if (trimmed === "}" || trimmed.endsWith("}")) {
@@ -189,8 +204,19 @@ export function formatNwiki(text: string): string {
       continue;
     }
 
-    // One-line or opening props outside template
+    // One-line or opening props / stub outside template
     if (!inTemplate) {
+      const sm = STUB_OPEN_RE.exec(trimmed);
+      if (sm) {
+        const delta = braceDelta(trimmed);
+        if (delta <= 0) {
+          out.push(...formatCollectedStub(trimmed));
+          continue;
+        }
+        stubMode = { depth: delta, buf: [trimmed] };
+        continue;
+      }
+
       const bm = BRACE_OPEN_RE.exec(trimmed);
       if (bm) {
         const head = bm[1].replace(/\s+/g, " ").trim();
@@ -269,10 +295,83 @@ export function formatNwiki(text: string): string {
       out.push(indent(braceMode.baseDepth + 1) + b);
     }
   }
+  if (stubMode) {
+    out.push(...formatCollectedStub(stubMode.buf.join("\n")));
+  }
 
   return (
     out.join("\n").replace(/\n{3,}/g, "\n\n") + (text.endsWith("\n") ? "\n" : "")
   );
+}
+
+/** Net `{`/`}` delta on a line (string-aware). */
+function braceDelta(line: string): number {
+  let d = 0;
+  let inDq = false;
+  let inSq = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]!;
+    if (inDq) {
+      if (ch === "\\" && i + 1 < line.length) {
+        i += 1;
+        continue;
+      }
+      if (ch === '"') inDq = false;
+      continue;
+    }
+    if (inSq) {
+      if (ch === "\\" && i + 1 < line.length) {
+        i += 1;
+        continue;
+      }
+      if (ch === "'") inSq = false;
+      continue;
+    }
+    if (ch === '"') {
+      inDq = true;
+      continue;
+    }
+    if (ch === "'") {
+      inSq = true;
+      continue;
+    }
+    if (ch === "{") d += 1;
+    else if (ch === "}") d -= 1;
+  }
+  return d;
+}
+
+/** Pretty-print a full `stub { … }` chunk; fall back to brace-depth indent. */
+function formatCollectedStub(text: string): string[] {
+  const trimmed = text.trim();
+  const m = /^stub\s*\{([\s\S]*)\}\s*$/.exec(trimmed);
+  if (m) {
+    const data = parseStubBody(m[1]);
+    if (data !== undefined) {
+      return formatStubBlock(data).replace(/\n$/, "").split("\n");
+    }
+  }
+  return indentStubByBraces(trimmed);
+}
+
+/** Structural indent when stub body is not fully parseable. */
+function indentStubByBraces(text: string): string[] {
+  const lines = text.split("\n");
+  const out: string[] = [];
+  let depth = 0;
+  for (const raw of lines) {
+    const t = raw.trim();
+    if (!t) {
+      out.push("");
+      continue;
+    }
+    const closes = /^}/.test(t) ? 1 : 0;
+    const lineDepth = Math.max(0, depth - closes);
+    out.push(indent(lineDepth) + t);
+    depth += braceDelta(t);
+    if (depth < 0) depth = 0;
+  }
+  return out;
 }
 
 /** Split `name: required, age` on commas outside nested structures. */

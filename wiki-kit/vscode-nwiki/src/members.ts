@@ -417,7 +417,7 @@ export const ATTR_ENUMS: Record<string, string[]> = {
   alignment: [".left", ".center", ".right"],
   textAlign: [".left", ".center", ".right", ".justify", ".start", ".end"],
   wordBreak: [".keepAll", ".breakAll", ".normal"],
-  weight: [".bold", ".regular", ".medium", ".semiBold"],
+  weight: [".bold", ".regular", ".medium"],
   decoration: [".italic", ".underline", ".line-through"],
   flexDirection: [".row", ".column"],
   alignItems: [".center", ".flexStart", ".flexEnd", ".stretch", ".baseline"],
