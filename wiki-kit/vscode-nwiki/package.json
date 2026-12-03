@@ -270,6 +270,13 @@
       "editor.tokenColorCustomizations": {
         "textMateRules": [
           {
+            "scope": "comment.block.html.nwiki",
+            "settings": {
+              "foreground": "#8B949E",
+              "fontStyle": "italic"
+            }
+          },
+          {
             "scope": "support.type.nwiki.reserved",
             "settings": {
               "foreground": "#4EC9B0",

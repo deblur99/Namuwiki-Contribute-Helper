@@ -33,7 +33,13 @@
     "html-comment": {
       "name": "comment.block.html.nwiki",
       "begin": "<!--",
-      "end": "-->"
+      "end": "-->",
+      "beginCaptures": {
+        "0": { "name": "punctuation.definition.comment.nwiki" }
+      },
+      "endCaptures": {
+        "0": { "name": "punctuation.definition.comment.nwiki" }
+      }
     },
     "script-block": {
       "name": "meta.script.nwiki",
@@ -113,6 +119,7 @@
             "1": { "name": "punctuation.definition.tag.end.nwiki" }
           },
           "patterns": [
+            { "include": "#html-comment" },
             {
               "name": "entity.other.attribute-name.nwiki",
               "match": "\\b([A-Za-z_][\\w-]*)\\s*="
