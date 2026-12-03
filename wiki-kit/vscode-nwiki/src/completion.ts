@@ -124,7 +124,7 @@ export class NwikiCompletionProvider implements vscode.CompletionItemProvider {
       return [];
     }
 
-    // Inside Spacing(… / Border(… — label value enums (vertical: .auto)
+    // Inside Spacing(… / Border(… — label value enums (vertical=.auto)
     if (call) {
       const cq = callKwargValueEnumQuery(call);
       if (cq) return enumStringItems(cq.values, cq.afterDot);
@@ -197,7 +197,7 @@ export class NwikiCompletionProvider implements vscode.CompletionItemProvider {
       });
     }
 
-    // Call-arg `.` heuristics: LayoutLength(n, . / LinearGradient(. / Border(… style: .
+    // Call-arg `.` heuristics: LayoutLength(n . / LinearGradient(. / Border(… style=.
     const callArgEnums = callArgEnumSuggestions(linePrefix);
     if (callArgEnums) {
       return enumStringItems(callArgEnums, true);
@@ -474,7 +474,7 @@ function callArgEnumSuggestions(prefix: string): string[] | undefined {
   if (/RadialGradient\s*\(\s*\.?[\w]*$/.test(prefix)) {
     return [".circle", ".ellipse"];
   }
-  if (/Border\s*\([^)]*style:\s*\.?[\w]*$/.test(prefix)) {
+  if (/Border\s*\([^)]*style=\s*\.?[\w]*$/.test(prefix)) {
     return [".solid", ".dashed", ".dotted", ".double", ".none"];
   }
   if (/ColorStop\s*\([^)]*$/.test(prefix)) {
@@ -493,7 +493,7 @@ function callKwargCompletions(
       label,
       vscode.CompletionItemKind.Property
     );
-    item.insertText = new vscode.SnippetString(`${label}: $0`);
+    item.insertText = new vscode.SnippetString(`${label}=$0`);
     item.detail = `${call.name}(…) kwarg`;
     item.sortText = `0_${label}`;
     return item;

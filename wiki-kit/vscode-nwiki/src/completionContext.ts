@@ -16,6 +16,7 @@ export const ATTR_LIST_ATTRS = new Set<string>(["decoration"]);
 export const CALL_KWARGS: Record<string, string[]> = {
   Spacing: ["vertical", "horizontal", "top", "right", "bottom", "left"],
   Border: ["width", "style", "color"],
+  Shadow: ["x", "y", "blur", "color"],
   HexColor: ["light", "dark"],
   ColorStop: ["at", "until"],
   LinearGradient: ["direction", "angle"],
@@ -23,7 +24,7 @@ export const CALL_KWARGS: Record<string, string[]> = {
   ConicGradient: ["from", "atX", "atY"],
 };
 
-/** Enum values after `label:` (or bare `.` for Spacing sides). */
+/** Enum values after `label=` (or bare `.` for Spacing sides). */
 export const CALL_KWARG_VALUE_ENUMS: Record<
   string,
   Record<string, string[]>
@@ -166,15 +167,16 @@ function sliceBalancedArgs(text: string, start: number): string {
 
 export function presentCallKwargs(inside: string): Set<string> {
   const present = new Set<string>();
-  const re = /\b([A-Za-z_][\w]*)\s*:/g;
+  const re = /\b([A-Za-z_][\w]*)\s*=/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(inside))) present.add(m[1]);
   return present;
 }
 
-/** True when cursor is in a kwarg value (`label: …`) before the next comma. */
+/** True when cursor is in a kwarg value (`label=…`), not starting the next label. */
 export function inCallKwargValue(inside: string): boolean {
-  return /:\s*[^,]*$/.test(inside);
+  // `color=` or `color=#22` / `style=.sol` — ends with label= or label=token
+  return /[A-Za-z_][\w]*\s*=\s*\S*$/.test(inside) || /[A-Za-z_][\w]*\s*=\s*$/.test(inside);
 }
 
 /**
@@ -193,7 +195,7 @@ export type CallValueEnumQuery = {
   afterDot: boolean;
 };
 
-/** `.` / value enums inside `Type(label: .` or Spacing(`.`. */
+/** `.` / value enums inside `Type(label=.` or Spacing(`.`. */
 export function callKwargValueEnumQuery(
   call: OpenCall
 ): CallValueEnumQuery | undefined {
@@ -201,7 +203,7 @@ export function callKwargValueEnumQuery(
   if (!table) return undefined;
   const inside = call.inside;
 
-  const labeled = /([A-Za-z_][\w]*)\s*:\s*(\.?[-\w]*)$/.exec(inside);
+  const labeled = /([A-Za-z_][\w]*)\s*=\s*(\.?[-\w]*)$/.exec(inside);
   if (labeled) {
     const values = table[labeled[1]] ?? table["*"];
     if (!values?.length) return undefined;

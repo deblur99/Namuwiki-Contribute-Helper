@@ -77,8 +77,8 @@ assert.ok(midPresent.has("flexDirection"));
 assert.ok(midPresent.has("gap"));
 assert.ok(!midPresent.has("padding"));
 
-const spacingSrc = `padding=Spacing(vertical: 5, horizontal: 10)`;
-// cursor after "vertical: 5, "
+const spacingSrc = `padding=Spacing(vertical=5 horizontal=10)`;
+// cursor after "vertical=5 "
 const spacingAt = spacingSrc.indexOf("horizontal");
 const spacingCall = openCallFromText(spacingSrc, spacingAt);
 assert.ok(spacingCall);
@@ -88,7 +88,7 @@ assert.ok(labels.includes("top"));
 assert.ok(!labels.includes("vertical"));
 assert.ok(!labels.includes("horizontal"), "kwargs after cursor still present");
 
-const autoSrc = `padding=Spacing(horizontal: .`;
+const autoSrc = `padding=Spacing(horizontal=.`;
 const autoCall = openCallFromText(autoSrc, autoSrc.length);
 assert.ok(autoCall);
 const autoQ = callKwargValueEnumQuery(autoCall);
@@ -96,11 +96,18 @@ assert.ok(autoQ);
 assert.ok(autoQ.values.includes(".auto"));
 assert.equal(autoQ.afterDot, true);
 
-const borderSrc = `border=Border(width: 1, style: .`;
+const borderSrc = `border=Border(width=1 style=.`;
 const borderCall = openCallFromText(borderSrc, borderSrc.length);
 assert.deepEqual(callKwargValueEnumQuery(borderCall)?.values.slice(0, 2), [
   ".solid",
   ".dashed",
 ]);
+
+const shadowSrc = `shadow=Shadow(x=0 y=2 blur=4 `;
+const shadowCall = openCallFromText(shadowSrc, shadowSrc.length);
+assert.ok(shadowCall);
+const shadowLabels = unsetCallKwargs(shadowCall);
+assert.ok(shadowLabels?.includes("color"));
+assert.ok(!shadowLabels?.includes("x"));
 
 console.log("completionContext fixtures ok");
