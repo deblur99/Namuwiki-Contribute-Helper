@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from .ast import (
     CallExpr,
     CallStmt,
@@ -72,6 +74,8 @@ def render_element(el: Element, *, table_ctx: dict | None) -> str:
         return " "
     if name == "br":
         return "[br]"
+    if name == "YouTube":
+        return render_youtube(el)
     if name == "Box":
         return render_box(el)
     if name == "Grid":
@@ -215,6 +219,45 @@ def _grid_dim(val, attr: str) -> int:
     return n
 
 
+_HEADING_BLOCK_NAMES = frozenset(
+    {"Box", "Grid", "Folding", "Quote", "Table", "List", "Heading", "Badge"}
+)
+
+
+def _heading_child_is_block(el: Element) -> bool:
+    return el.name in _HEADING_BLOCK_NAMES
+
+
+def _nearest_non_br_heading_sibling(
+    children: list[Element], idx: int, step: int
+) -> Element | None:
+    j = idx + step
+    while 0 <= j < len(children):
+        ch = children[j]
+        if ch.name != "br":
+            return ch
+        j += step
+    return None
+
+
+def _br_separates_heading_blocks(children: list[Element], idx: int) -> bool:
+    if children[idx].name != "br":
+        return False
+    prev = _nearest_non_br_heading_sibling(children, idx, -1)
+    nxt = _nearest_non_br_heading_sibling(children, idx, 1)
+    if prev is None or nxt is None:
+        return False
+    return _heading_child_is_block(prev) and _heading_child_is_block(nxt)
+
+
+def _heading_link_label(title: str) -> str:
+    """Pipe label for == [[doc|…]] == — section titles are bold; links stay regular weight."""
+    return (
+        '{{{#!wiki style="display: inline; font-weight: normal;"'
+        f"\n{title}}}}}"
+    )
+
+
 def render_folding(el: Element) -> str:
     title = el.attrs.get("title")
     if not isinstance(title, str) or not title:
@@ -243,9 +286,9 @@ def render_heading(el: Element, *, depth: int = 2) -> str:
         raise NwikiError("Heading cannot take both toDocument and toExternal")
     if isinstance(to_doc, str):
         target = resolve_to_document(to_doc, _render_document_name)
-        heading_text = f"[[{target}|{title}]]"
+        heading_text = f"[[{target}|{_heading_link_label(title)}]]"
     elif isinstance(to_ext, str):
-        heading_text = f"[[{to_ext}|{title}]]"
+        heading_text = f"[[{to_ext}|{_heading_link_label(title)}]]"
     elif to_doc is not None or to_ext is not None:
         raise NwikiError("Heading toDocument/toExternal must be string")
     else:
@@ -261,12 +304,16 @@ def render_heading(el: Element, *, depth: int = 2) -> str:
     if not el.children:
         return line
     chunks: list[str] = [line]
-    for ch in el.children:
+    for i, ch in enumerate(el.children):
+        if ch.name == "br" and _br_separates_heading_blocks(el.children, i):
+            chunks.append("")
+            continue
         if ch.name == "Heading":
             chunks.append(render_heading(ch, depth=depth + 1))
         else:
             chunks.append(render_element(ch, table_ctx=None))
-    return "\n".join(c for c in chunks if c is not None and c != "")
+    # Empty chunks = blank wiki line between block siblings (not [br]).
+    return "\n".join(c for c in chunks if c is not None)
 
 
 def render_quote(el: Element) -> str:
@@ -303,13 +350,13 @@ def render_list_item(el: Element, *, depth: int) -> str:
         else:
             body_children.append(ch)
     body = _render_flow_children(body_children)
+    # Only the first line gets ` · `. Later lines (e.g. {{{#!wiki …}}}) must not:
+    # namuwiki treats every ` · ` line as a new list item.
     if not body:
         lines = [prefix.rstrip()]
     elif "\n" in body:
-        lines = [
-            f"{prefix}{line}" if line else prefix.rstrip()
-            for line in body.split("\n")
-        ]
+        first, *rest = body.split("\n")
+        lines = [f"{prefix}{first}", *rest]
     else:
         lines = [f"{prefix}{body}"]
     for nest in nested:
@@ -487,6 +534,22 @@ def _flex_css(name: str) -> str:
     if name not in mapping:
         raise NwikiError(f"unknown flex value .{name}")
     return mapping[name]
+
+
+def _line_height_css(val) -> str:
+    if not isinstance(val, (int, float)):
+        raise NwikiError(f"lineHeight must be a number (got {type(val).__name__})")
+    if val <= 0:
+        raise NwikiError("lineHeight must be greater than 0")
+    return _num_str(val)
+
+
+def _line_height_namu_style(val) -> str:
+    """Namuwiki blocks raw line-height; use font shorthand workaround."""
+    lh = _line_height_css(val)
+    return (
+        f"font: 1em/{lh}em math; font-family: revert; font-weight: inherit"
+    )
 
 
 def _word_break_css(name: str) -> str:
@@ -683,6 +746,7 @@ def render_table(table: Element) -> str:
         "borderColor": table.attrs.get("borderColor"),
         "bgColor": table.attrs.get("bgColor"),
         "hoisted": False,
+        "rowspan_counters": [],
     }
     rows_out: list[str] = []
     for row in table.children:
@@ -692,16 +756,88 @@ def render_table(table: Element) -> str:
     return "\n".join(rows_out)
 
 
+def _col_logical_width(col: Element) -> int:
+    col_span = col.attrs.get("colSpan")
+    if isinstance(col_span, int) and col_span > 1:
+        return col_span
+    if isinstance(col_span, float) and int(col_span) > 1:
+        return int(col_span)
+    return 1
+
+
+def _col_row_span(col: Element) -> int:
+    row_span = col.attrs.get("rowSpan")
+    if isinstance(row_span, int) and row_span > 1:
+        return row_span
+    if isinstance(row_span, float) and int(row_span) > 1:
+        return int(row_span)
+    return 1
+
+
+def _column_is_empty(col: Element) -> bool:
+    if col.children:
+        return False
+    if col.attrs.get("colSpan") is not None:
+        return False
+    if col.attrs.get("rowSpan") is not None:
+        return False
+    if col.attrs.get("bgColor") is not None:
+        return False
+    if col.attrs.get("width") is not None:
+        return False
+    if col.attrs.get("alignment") is not None:
+        return False
+    if col.attrs.get("nopad") is True:
+        return False
+    return True
+
+
+def _rowspan_slot_occupied(counters: list[int], col_idx: int) -> bool:
+    return col_idx < len(counters) and counters[col_idx] > 0
+
+
 def render_row(row: Element, ctx: dict) -> str:
     # namuwiki: || cell1 || cell2 ||
     # Mutate shared table ctx so table* hoist persists across rows.
     ctx["rowBgColor"] = row.attrs.get("bgColor")
     ctx["rowHoisted"] = False
+    counters: list[int] = ctx.setdefault("rowspan_counters", [])
+    for i in range(len(counters)):
+        if counters[i] > 0:
+            counters[i] -= 1
+
     cells: list[str] = []
+    col_idx = 0
     for col in row.children:
         if col.name != "TableColumn":
             raise NwikiError("TableRow children must be TableColumn")
+
+        if _column_is_empty(col):
+            if _rowspan_slot_occupied(counters, col_idx):
+                col_idx += 1
+                continue
+            cells.append(render_column_inner(col, ctx))
+            col_idx += _col_logical_width(col)
+            continue
+
+        while _rowspan_slot_occupied(counters, col_idx):
+            col_idx += 1
+
+        if _rowspan_slot_occupied(counters, col_idx):
+            raise NwikiError(
+                "TableColumn with content inside a rowSpan-covered column; "
+                "omit the covered column on continuation rows"
+            )
+
+        rs = _col_row_span(col)
+        if rs > 1:
+            while len(counters) <= col_idx:
+                counters.append(0)
+            counters[col_idx] = rs
+
         cells.append(render_column_inner(col, ctx))
+        col_idx += _col_logical_width(col)
+
     return "||" + "||".join(cells) + "||"
 
 
@@ -713,6 +849,12 @@ def render_column_inner(col: Element, ctx: dict) -> str:
         prefixes.append(f"<-{col_span}>")
     elif isinstance(col_span, float) and int(col_span) > 1:
         prefixes.append(f"<-{int(col_span)}>")
+
+    row_span = col.attrs.get("rowSpan")
+    if isinstance(row_span, int) and row_span > 1:
+        prefixes.append(f"<|{row_span}>")
+    elif isinstance(row_span, float) and int(row_span) > 1:
+        prefixes.append(f"<|{int(row_span)}>")
 
     width = col.attrs.get("width")
     if width is not None:
@@ -842,14 +984,22 @@ def render_text(el: Element) -> str:
         hex_s = _hex(color, lower=True)
         text = f"{{{{{{{hex_s} {text}}}}}}}"
 
-    # bgColor: namuwiki text-bg pattern (display:inline + background).
-    # Dual theme → light-dark() via _paint_css. Outer alignment/wordBreak
+    # bgColor / fontFamily: inline #!wiki style (merge into one wrapper).
+    # Dual theme bg → light-dark() via _paint_css. Outer alignment/wordBreak
     # stay on a block wrapper so the chip does not stretch to 100% width.
+    inline_styles: list[str] = ["display: inline"]
     bg = el.attrs.get("bgColor")
     if bg is not None:
+        inline_styles.append(f"background: {_paint_css(bg, lower=True)}")
+    font_family = el.attrs.get("fontFamily")
+    if font_family is not None:
+        inline_styles.append(
+            f"font-family: {_font_family_css(font_family)}"
+        )
+    if bg is not None or font_family is not None:
         text = (
-            '{{{#!wiki style="display: inline; background: '
-            + _paint_css(bg, lower=True)
+            '{{{#!wiki style="'
+            + "; ".join(inline_styles)
             + '"\n'
             + text
             + "\n}}}"
@@ -857,7 +1007,8 @@ def render_text(el: Element) -> str:
 
     alignment = el.attrs.get("alignment")
     word_break = el.attrs.get("wordBreak")
-    if alignment is not None or word_break is not None:
+    line_height = el.attrs.get("lineHeight")
+    if alignment is not None or word_break is not None or line_height is not None:
         styles = ["display: block", "width: 100%"]
         if alignment is not None:
             aname = _enum_name(alignment)
@@ -867,6 +1018,8 @@ def render_text(el: Element) -> str:
         if word_break is not None:
             wb = _enum_name(word_break)
             styles.append(f"word-break: {_word_break_css(wb)}")
+        if line_height is not None:
+            styles.append(_line_height_namu_style(line_height))
         text = (
             '{{{#!wiki style="'
             + "; ".join(styles)
@@ -886,6 +1039,62 @@ def _wrap_wiki_bold(text: str) -> str:
     return f"'''{text}'''"
 
 
+_FONT_FAMILY_CSS = {
+    "serif": "serif",
+    "sansserif": "sans-serif",
+    "monospace": "monospace",
+    "cursive": "cursive",
+    "fantasy": "fantasy",
+}
+
+
+def _font_family_css(val) -> str:
+    """Text fontFamily=.serif|.sansSerif|.monospace|.cursive|.fantasy → CSS."""
+    name = _enum_name(val)
+    key = name.replace("-", "").lower()
+    css = _FONT_FAMILY_CSS.get(key)
+    if css is None:
+        raise NwikiError(
+            "Text fontFamily expected .serif, .sansSerif, .monospace, "
+            f".cursive, or .fantasy, got .{name}"
+        )
+    return css
+
+
+_YOUTUBE_ID_RE = re.compile(
+    r"(?:youtu\.be/|youtube\.com/embed/|youtube\.com/shorts/)"
+    r"([\w-]{11})"
+)
+_YOUTUBE_V_RE = re.compile(r"[?&]v=([\w-]{11})")
+
+
+def _youtube_video_id(url: str) -> str | None:
+    u = url.strip()
+    if not u:
+        return None
+    m = _YOUTUBE_ID_RE.search(u)
+    if m:
+        return m.group(1)
+    m = _YOUTUBE_V_RE.search(u)
+    if m:
+        return m.group(1)
+    return None
+
+
+def render_youtube(el: Element) -> str:
+    url = _eval_text_attr(el.attrs.get("url"))
+    if not url:
+        return ""
+    vid = _youtube_video_id(url)
+    if not vid:
+        return ""
+    width = el.attrs.get("width")
+    if width is not None:
+        w = _layout_length(width)
+        return f"[youtube({vid}, width={w})]"
+    return f"[youtube({vid}, width=100%)]"
+
+
 def render_image(el: Element) -> str:
     file_name = el.attrs.get("fileName")
     if not isinstance(file_name, str):
@@ -897,6 +1106,17 @@ def render_image(el: Element) -> str:
         opts.append(f"width={_layout_length(w)}")
     if h is not None:
         opts.append(f"height={_layout_length(h)}")
+    scale = el.attrs.get("scale")
+    if scale is not None:
+        sname = _enum_name(scale).lower()
+        if sname == "fit":
+            opts.append("object-fit=contain")
+        elif sname == "fill":
+            opts.append("object-fit=fill")
+        else:
+            raise NwikiError(
+                f"Image scale expected .fit or .fill, got .{sname}"
+            )
     inner = f"파일:{file_name}"
     markup = (
         f"[[{inner}|{'&'.join(opts)}]]" if opts else f"[[{inner}]]"
@@ -954,6 +1174,12 @@ def render_comment(el: Element) -> str:
         body = _eval_text_attr(el.attrs["text"])
     else:
         body = render_inline_children(el.children, delimiter=None)
+    label = el.attrs.get("label")
+    if label is not None:
+        label_str = _eval_text_attr(label)
+        if not label_str.strip():
+            raise NwikiError("Comment label must not be empty")
+        return f"[*{label_str} {body}]"
     return f"[* {body}]"
 
 

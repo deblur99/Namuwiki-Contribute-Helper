@@ -8,6 +8,7 @@ import {
 } from "./docTitle";
 import { findWikiKitRoot, outputPathFor } from "./paths";
 import { buildPreviewImageSrcs } from "./previewImages";
+import { replaceFootnotes } from "./previewFootnotes";
 import { convertDoubleBracketLinks } from "./previewLinks";
 import { convertWikiBlocks } from "./previewWikiBlocks";
 
@@ -15,14 +16,16 @@ let panel: vscode.WebviewPanel | undefined;
 
 /** Resolve preview page title from nwiki source (sync; no input prompt). */
 function resolvePreviewTitle(nwikiFilePath: string, outPath: string): string {
-  const fromJson = titleFromNwikiJson(nwikiFilePath);
-  if (fromJson) return fromJson;
+  // Prefer this file's document()/frame() — pages/*.nwiki must not inherit
+  // the root nwiki.json title (e.g. "김마리(가수)" vs "김마리(가수)/음반 목록").
   try {
     const fromSrc = titleFromSource(fs.readFileSync(nwikiFilePath, "utf8"));
     if (fromSrc) return fromSrc;
   } catch {
     /* missing source */
   }
+  const fromJson = titleFromNwikiJson(nwikiFilePath);
+  if (fromJson) return fromJson;
   const fromFolder = titleFromFolder(nwikiFilePath);
   if (fromFolder) return fromFolder;
   return path.basename(outPath, ".md");
@@ -96,7 +99,7 @@ function wrapPreviewHtml(
     --border: #ccc;
     --cat: #e8f0fe;
     --inc: #fff3cd;
-    --table-border: #87ceeb;
+    --table-border: #6b9480;
     --chrome: #ececef;
     --chrome-fg: #333;
     --stage: #d8d8dc;
@@ -111,7 +114,7 @@ function wrapPreviewHtml(
     --border: #444;
     --cat: #243044;
     --inc: #3d3420;
-    --table-border: #87ceeb;
+    --table-border: #6b9b78;
     --chrome: #2a2b2e;
     --chrome-fg: #ddd;
     --stage: #121314;
@@ -232,6 +235,22 @@ function wrapPreviewHtml(
   .viewport.phone {
     border-radius: 18px;
   }
+  .viewport.phone .doc {
+    padding: 12px 12px 40px;
+  }
+  /* Right-aligned infoboxes look lopsided alone on a phone; center them. */
+  .viewport.phone table.wiki[style*="margin-left:auto"] {
+    margin-right: auto !important;
+    max-width: 100% !important;
+    box-sizing: border-box;
+  }
+  @media (max-width: 480px) {
+    table.wiki[style*="margin-left:auto"] {
+      margin-right: auto !important;
+      max-width: 100% !important;
+      box-sizing: border-box;
+    }
+  }
   .doc {
     padding: 16px 20px 40px;
     background: var(--bg);
@@ -276,6 +295,7 @@ function wrapPreviewHtml(
     border-collapse: collapse;
     margin: 10px 0;
     max-width: 100%;
+    box-sizing: border-box;
   }
   table.wiki td {
     border: 1px solid var(--table-border);
@@ -295,6 +315,7 @@ function wrapPreviewHtml(
     font-weight: 600;
   }
   h1,h2,h3,h4,h5,h6 { margin: 1em 0 0.4em; font-weight: 700; }
+  h1 a, h2 a, h3 a, h4 a, h5 a, h6 a { font-weight: 400; }
   a { color: var(--link); }
   .footnote {
     font-size: 11px;
@@ -303,8 +324,11 @@ function wrapPreviewHtml(
   }
   .size-up { font-size: 1.15em; }
   .size-down { font-size: 0.85em; }
-  .wiki-color[data-dark] { color: var(--wiki-color-light); }
-  html[data-theme="dark"] .wiki-color[data-dark] { color: var(--wiki-color-dark); }
+  .wiki-color[data-dark] { color: var(--wiki-dual-fg-light, var(--wiki-color-light)); }
+  html[data-theme="dark"] .wiki-color[data-dark] {
+    color: var(--wiki-dual-fg-dark, var(--wiki-color-dark));
+  }
+  .wiki-color strong { color: inherit; font-weight: 700; }
   td.wiki-dual-fg, .wiki-dual-fg { color: var(--wiki-dual-fg-light); }
   html[data-theme="dark"] td.wiki-dual-fg,
   html[data-theme="dark"] .wiki-dual-fg { color: var(--wiki-dual-fg-dark); }
@@ -442,6 +466,22 @@ function wrapPreviewHtml(
       var bdD = el.getAttribute("data-bd-dark") || bdL;
       if (bgL) el.style.backgroundColor = dark ? bgD : bgL;
       if (bdL) el.style.borderColor = dark ? bdD : bdL;
+    });
+    document.querySelectorAll(".wiki-color[data-dark]").forEach(function (el) {
+      var fgL =
+        el.style.getPropertyValue("--wiki-dual-fg-light").trim() ||
+        el.style.getPropertyValue("--wiki-color-light").trim();
+      var fgD =
+        el.style.getPropertyValue("--wiki-dual-fg-dark").trim() ||
+        el.style.getPropertyValue("--wiki-color-dark").trim() ||
+        fgL;
+      if (fgL) el.style.color = dark ? fgD : fgL;
+    });
+    document.querySelectorAll(".wiki-dual-fg").forEach(function (el) {
+      if (el.classList.contains("wiki-color")) return;
+      var fgL = el.style.getPropertyValue("--wiki-dual-fg-light").trim();
+      var fgD = el.style.getPropertyValue("--wiki-dual-fg-dark").trim() || fgL;
+      if (fgL) el.style.color = dark ? fgD : fgL;
     });
   }
 
@@ -630,8 +670,8 @@ function convertTables(s: string): string {
         if (a === "left") styles.push("margin-right:auto");
       }
       if (wm) {
-        const w = wm[1].trim();
-        styles.push(`width:${w}${/^\d+$/.test(w) ? "px" : ""}`);
+        styles.push(`width:${cssLengthFromNamuwiki(wm[1])}`);
+        styles.push("table-layout:fixed");
       }
       const tableBg = bgm ? splitThemeColors(bgm[1].trim()) : undefined;
       const tableBd = bm ? splitThemeColors(bm[1].trim()) : undefined;
@@ -646,6 +686,13 @@ function convertTables(s: string): string {
     i += 1;
   }
   return out.join("\n");
+}
+
+/** namuwiki width tokens: bare integers are pixels (tablewidth, <width=n>). */
+function cssLengthFromNamuwiki(value: string): string {
+  const v = value.trim();
+  if (/^\d+$/.test(v)) return `${v}px`;
+  return v;
 }
 
 function splitThemeColors(token: string): { light: string; dark?: string } {
@@ -734,8 +781,10 @@ function rowToHtml(
         cellAlign = "right";
       } else if (/^-\d+$/.test(tok)) {
         attrs += ` colspan="${tok.slice(1)}"`;
+      } else if (/^\|\d+$/.test(tok)) {
+        attrs += ` rowspan="${tok.slice(1)}"`;
       } else if (tok.startsWith("width=")) {
-        styleParts.push(`width:${tok.slice(6)}`);
+        styleParts.push(`width:${cssLengthFromNamuwiki(tok.slice(6))}`);
       } else if (tok === "nopad") {
         styleParts.push("padding:0");
       } else if (tok.startsWith("colbgcolor=")) {
@@ -892,16 +941,37 @@ function convertInline(
     escapeHtml,
     escapeAttr
   );
-  // footnotes [* …]
-  s = s.replace(/\[\*\s*([^\]]*)\]/g, (_m, note) => {
-    return `<span class="footnote" title="${escapeAttr(note)}">[*]</span>`;
-  });
+  s = replaceFootnotes(s, escapeAttr);
   s = s.replace(/\[br\]/gi, "<br>");
   // bold / italic / strike (order matters)
   s = s.replace(/'''([\s\S]*?)'''/g, "<strong>$1</strong>");
   s = s.replace(/''([\s\S]*?)''/g, "<em>$1</em>");
-  s = s.replace(/--([\s\S]*?)--/g, "<s>$1</s>");
+  s = applyWikiStrikethroughOutsideTags(s);
   return s;
+}
+
+/** `--strike--` only in wiki text; skip inside `<…>` (style attrs use `--var:`). */
+function applyWikiStrikethroughOutsideTags(s: string): string {
+  let out = "";
+  let i = 0;
+  while (i < s.length) {
+    const lt = s.indexOf("<", i);
+    if (lt < 0) {
+      out += s.slice(i).replace(/--([\s\S]*?)--/g, "<s>$1</s>");
+      break;
+    }
+    if (lt > i) {
+      out += s.slice(i, lt).replace(/--([\s\S]*?)--/g, "<s>$1</s>");
+    }
+    const gt = s.indexOf(">", lt);
+    if (gt < 0) {
+      out += s.slice(lt);
+      break;
+    }
+    out += s.slice(lt, gt + 1);
+    i = gt + 1;
+  }
+  return out;
 }
 
 function escapeHtml(s: string): string {

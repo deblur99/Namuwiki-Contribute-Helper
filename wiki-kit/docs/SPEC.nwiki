@@ -77,14 +77,17 @@
 
 <!-- 테이블 Column -->
 /*
-    <TableColumn width=LayoutLength? bgColor=HexColor? alignment=TableColumnAlignment? delimiter=String? colSpan=Int? nopad=Bool?>
+    <TableColumn width=LayoutLength? bgColor=HexColor? alignment=TableColumnAlignment? delimiter=String? colSpan=Int? rowSpan=Int? nopad=Bool?>
 
-    // 기존 태그 기반: <width=85> <-2> <nopad> <colbgcolor=…> <colcolor=…>
+    // 기존 태그 기반: <width=85> <-2> <|2> <nopad> <colbgcolor=…> <colcolor=…>
     // <TableColumn colBgColor=HexColor colColor=HexColor >  // 구 표기
 
     - TableRow의 직접 자식은 TableColumn만 허용. 컨텐츠(Text, Image, …)는 Column 안에만 둔다.
     - TableRow 안에 TableColumn이 온 개수만큼 Row 내부의 공간을 자동으로 차지한다.
     - 제목·프로필 이미지처럼 여러 열을 합칠 때 colSpan 사용 (위키 `<-n>`). nopad는 이미지 행 등에 사용.
+    - 세로 병합은 rowSpan (위키 `<|n>`). 이어지는 행에서는 합쳐진 열을 **생략**하고 나머지 열만 쓴다 (위키에 빈 `||` 칸을 넣지 않음).
+      예: `||<|2><width=85> 학력 || [[단국대학교]] ||` 다음 행은 값 열만 → `|| [[뉴뮤직과]] ||`
+      rowSpan으로 가려진 칸에 내용이 있는 TableColumn이 오면 빌드 오류. 빈 TableColumn만 있으면 출력에서 생략(구 패턴 호환).
     - width가 있는 열을 먼저 반영하고, 미지정 열은 남은 공간을 나눈다.
       예: 열이 3개이고 width가 35, 45, 미지정 → 미지정 열이 나머지 차지.
     - width는 표·이미지 등 레이아웃 공용 타입 LayoutLength를 쓴다. 위키 셀은 보통 point (`<width=85>`).
@@ -130,20 +133,21 @@
 
 <!-- 텍스트 -->
 /*
-    <Text text=String size=TextSize color=HexColor bgColor=HexColor weight=TextWeight decoration=[TextDecoration] alignment=TextAlignment wordBreak=WordBreak ...>
+    <Text text=String size=TextSize color=HexColor bgColor=HexColor weight=TextWeight decoration=[TextDecoration] fontFamily=FontFamily alignment=TextAlignment wordBreak=WordBreak lineHeight=Float ...>
 
-    <Text typography=Typography>
-
-    - 기본 속성은 크게 5가지이며 나머지는 추후 확장될 수 있음
-    - 혹은 미리 지정한 Typography 타입이 있다면 그걸 통째로 넘기는 것도 가능함
     - decoration은 `[TextDecoration]` (복수 동시 적용). 예: `decoration=[.line-through, .italic]`
     - weight=.bold → `'''…'''` / .italic → `''…''` / .underline → `__…__` / .line-through → `--…--`
     - size=.step(n) → `{{{+n …}}}` / color → `{{{#hex …}}}` (지시자당 `{{{}}}` 하나; 동시 적용 시 중첩: `{{{#hex {{{+n …}}}}}`)
+    - fontFamily: `.serif` | `.sansSerif` | `.monospace` | `.cursive` | `.fantasy`
+      → `#!wiki style="display: inline; font-family: …"` (나무위키 일반 글꼴 집단).
+      임의 글꼴명 문자열은 비허용. bgColor와 동시 → 같은 inline style에 병합.
     - bgColor → 안쪽 `{{{#!wiki style="display: inline; background: …"}}}` (글자 폭만큼; 나무위키 텍스트 배경)
       이중 테마 HexColor/DesignSystem → CSS `light-dark(#light, #dark)` (style 안의 `#l,#d` 콤마는 무효)
-    - alignment / wordBreak → 바깥 `{{{#!wiki style="display: block; width: 100%; …"}}}` 래퍼
-      (`text-align` / `word-break`). 좁은 칸에서 한글 글자 단위 분리를 막으려면 `.keepAll`.
-      bgColor와 같이 쓰면 배경은 안쪽 inline에만 두고, 정렬·줄바꿈은 바깥 block에 둔다.
+    - alignment / wordBreak / lineHeight → 바깥 `{{{#!wiki style="display: block; width: 100%; …"}}}` 래퍼
+      (`text-align` / `word-break` / 줄간격). `lineHeight`는 단위 없는 배수만 (예: `1.6`, `1.75`), 0 이하 금지.
+      나무위키는 `line-height` CSS를 막으므로 빌드 시 `font: 1em/{배수}em math; font-family: revert; font-weight: inherit`로 내보냄.
+      좁은 칸에서 한글 글자 단위 분리를 막으려면 `.keepAll`.
+      bgColor·fontFamily와 같이 쓰면 글꼴/배경은 안쪽 inline, 정렬·줄바꿈·줄간격은 바깥 block.
     
     텍스트 관련 속성은 아래와 같다.
 
@@ -213,6 +217,15 @@
         case breakAll  // word-break: break-all
         case normal    // word-break: normal
     }
+
+    6) FontFamily (CSS 일반 집단만)
+    enum FontFamily {
+        case serif       // font-family: serif
+        case sansSerif   // font-family: sans-serif
+        case monospace
+        case cursive
+        case fantasy
+    }
 */
 
 <!-- 텍스트 파생 컴포넌트 -->
@@ -234,14 +247,18 @@
 <!-- 이미지 -->
 /*
     1) "파일:파일명.png" 형식으로, 위키에 업로드된 파일을 불러오는 경우 사용
-    <Image fileName=String width=LayoutLength? height=LayoutLength? border=Border? shadow=Shadow?>
+    <Image fileName=String width=LayoutLength? height=LayoutLength? scale=ImageScale? border=Border? shadow=Shadow?>
 
     2) 외부 URL 형식으로, 외부에서 이미지를 불러오는 경우 사용
-    <Image src=URL width=LayoutLength? height=LayoutLength? border=Border? shadow=Shadow?>
+    <Image src=URL width=LayoutLength? height=LayoutLength? scale=ImageScale? border=Border? shadow=Shadow?>
 
     - 앞부분 파일 경로(또는 src)는 필수며, 뒤에 레이아웃 관련 속성은 선택사항이다.
     - 기본은 width만 지정하고 height는 생략해 비율을 유지한다.
     - width·height를 함께 주면 빌드 시 width=…&height=… 형태로 직렬화한다.
+    - scale: `.fit` | `.fill` — **width·height 둘 다 필수** (한쪽만 있으면 빌드 오류).
+      `.fit` → `object-fit=contain` (원본 비율 유지). `.fill` → `object-fit=fill` (늘림).
+      생략 시 object-fit 파라미터 미출력(위키 기본 = fill).
+      비율만 유지하려면 scale 없이 width만 둔다.
     - border / shadow: Box와 동일. 위키 파일 옵션에 없어
       `{{{#!wiki style="display:inline-block; border:…; box-shadow:…"}}}` 래퍼로 직렬화.
 
@@ -273,6 +290,7 @@
     <Image fileName="프로필.jpg" width=LayoutLength(100) />
     <Image fileName="프로필.jpg" width=LayoutLength(100 .percent) />
     <Image fileName="프로필.jpg" width=LayoutLength(100) height=LayoutLength(80) />
+    <Image fileName="썸네일.jpg" width=LayoutLength(120) height=LayoutLength(120) scale=.fit />
     <Image fileName="커버.jpg" width=LayoutLength(100 .percent)
       border=Border(width=1 style=.solid color=#000)
       shadow=Shadow(x=2 y=4 blur=8 color=HexColor("#000")) />
@@ -370,6 +388,12 @@
     <Comment text="15학번" />
     → …[* 15학번]
 
+    1b) 이름 각주 (레이블)
+    <Text text="첫 단독공연" />
+    <Comment text="김마리의 첫 단독공연이다." label="첫단독" />
+    → …[*첫단독 김마리의 첫 단독공연이다.]
+    (레이블은 `*` 바로 뒤에 붙이고, 본문 앞에 공백 하나)
+
     2) 리치 주석 (Text / Link / Image children 허용)
     <Text text="사인은 마도리." />
     <Comment>
@@ -386,6 +410,7 @@
     ---
     속성
     - text: String?       순수 문자열 주석. children과 동시 사용 금지.
+    - label: String?      이름 각주 레이블. 있으면 `[*레이블 본문]`, 없으면 `[* 본문]`.
     - children:           Text | Link | Image 및 이들의 나열.
                           (Link의 라벨 규칙과 별개 — 주석 **안**에서는 Image 허용)
 
@@ -396,12 +421,22 @@
 
     빌드
     - 본문 = text ?? children 렌더 결과(이어 붙임)
-    - 출력 = "[* \(본문)]"  (앞 컨텐츠와 공백 없이 연결)
+    - 출력 = "[* \(본문)]" 또는 label 있을 때 "[*\(label) \(본문)]" (앞 컨텐츠와 공백 없이 연결)
 */
 
 <!-- 한 줄 내리기 (br) -->
 /*
-    <br> 쓰면 된다.
+    <br> → 위키 `[br]`.
+    Heading 직계 자식에서, 블록(Box·Grid·Folding·Quote·Table·List·중첩 Heading·Badge) 사이의
+    `<br />`만 빈 줄로 출력한다 (`\n\n`). `#!wiki` 블록 사이에 `[br]`까지 두면 나무위키에서
+    단락 간격이 한 줄 더 넓어진다. 인용구·한 줄 흐름 안의 `<br />`는 `[br]` 그대로.
+*/
+
+<!-- YouTube 임베드 -->
+/*
+    <YouTube url=String width=LayoutLength?>
+    → `[youtube(영상ID, width=100%)]` (watch / youtu.be / shorts URL에서 ID 추출).
+    유튜브가 아니면 출력 없음. width 생략 시 `100%`.
 */
 
 <!-- 빈 공백 넣기 -->
@@ -518,7 +553,7 @@
     - 기본값: display 생략 → .flex / flex일 때 flexDirection 생략 → .column
     - 자식 간격: gap 만 (숫자 → Npx). padding/margin 은 Spacing 그대로.
     - 속성 권장 순서: display → flexDirection → justifyContent → alignItems → gap → …
-    - Box는 레이아웃·박스 모델만. color / textAlign / wordBreak / fontSize / fontFamily 금지
+    - Box는 레이아웃·박스 모델만. color / textAlign / wordBreak / lineHeight / fontSize / fontFamily 금지
       → Text·TitleText 등 자식에서 지정.
     - bgColor 만: background: <solid>
     - background 만: background: <gradient…>
@@ -535,7 +570,7 @@
 
     검증
     - alignItems / justifyContent / flexDirection / gap 은 display=.flex 또는 .inlineFlex 일 때만.
-    - color / textAlign / wordBreak / fontSize / fontFamily 가 있으면 빌드 에러.
+    - color / textAlign / wordBreak / lineHeight / fontSize / fontFamily 가 있으면 빌드 에러.
     - opacity 는 0...1.
     - CSS 길이: LayoutLength point → Npx, percent → N%.
 
@@ -620,8 +655,9 @@
     링크 문단 (표시는 title; 자식으로 Link 감싸기 금지 — children 은 본문):
     document("김마리(가수)")
     <Heading title="음반" toDocument="./음반 목록" />
-    → == [[김마리(가수)/음반 목록|음반]] ==
+    → == [[김마리(가수)/음반 목록|{{{#!wiki style="display: inline; font-weight: normal;" 음반}}}]] ==
     - toDocument / toExternal 둘 중 하나. 표시 문구는 항상 title.
+    - 링크 라벨은 문단 제목 굵기와 겹치지 않도록 font-weight: normal wiki style 로 감쌈.
 
     collapsed=true: 문단 기본 숨김 (`=# #=`). Folding(#!folding)과 별개.
     검증: title 문자열 필수. 중첩 depth ≤ 6.
@@ -742,7 +778,7 @@
 
     작성 스타일
     - document / frame / category / include / includeFrame / import 는 top-level 한 줄에 하나.
-    - <script> 금지. <template> 필수. props { } / stub { } 도 top-level. extension / let 선언 없음.
+    - <script> 금지. 일반 문서는 <template> 필수. 타입 전용 파일은 최상위 <types /> 시 <template> 생략 가능. props { } / stub { } 도 top-level. extension / let 선언 없음.
     - 권장 순서: document|frame → import → props → 분류 → include → <template> → stub(하단).
     - 공유 토큰은 .json + import. 예약 타입(HexColor 등)만 template에서 호출. 임의 타입/enum 선언 금지.
 */
@@ -769,10 +805,17 @@
       <ProfileTable name="김마리" />
     </template>
 
-    9) props { name: required, albumList: map, age }
-    - `name: required` → string 필수. `name: list` / `name: map` → 컬렉션 필수.
-    - bare `age` → optional string. call-site → ${props.*} / ForEach in=props.albumList.
-    - <script> / let props 맵 금지. map/filter/reduce 파이프라인 없음.
+    9) props / type / JSON 타입 검증
+    - props / type / stub 객체 필드는 JSON처럼 `,`로 구분 (trailing `,` 허용). 줄바꿈만으로 필드를 이을 수 없음.
+    - props: `name: string` | `note: string?` | `hasCD: bool` | `tags: [string]` | `tracks: [Track]` | `album: Album` | `album: { title: string, cover: string }`
+    - 프로젝트 루트 `types.nwiki`: 최상위 `<types />` + `type Track { … }` / `type Album { … }` (import 없이 참조). 파일 로컬 `type`이 덮어씀.
+    - 구 `required` / bare optional / `list` / `map` 제거.
+    - JSON: `import Albums from "./data/album-list.json" values=[Album]`
+      (값=앨범 배열) 또는 `values=Album` (값=앨범 객체) 또는 `type=Album` / `type=[Album]` (루트).
+      빌드·플러그인 모두 동일 shape로 검증.
+    - 속성 바인딩: `text=props.album.title` / `text=props.note?` (omit) / `text=props.note ?? "…"`
+    - 태그 대체: `if let note = props.note { … } else { … }`
+    - shape 중첩 깊이 ≤5. <script> / map/filter/reduce 없음.
 
     9b) stub { album: { title: "…", tracks: ["A"] } }
     - standalone 컴포넌트 미리보기용 테스트 시드. 키 = props 이름. 값은 literal만
@@ -786,7 +829,7 @@
     - design-system.json: string | { "light", "dark" } (색만). CSV 금지.
     - secondaryColor: 보조 글자색(회색, UIKit/SwiftUI secondary). 본문 기본색(primary)은
       color 미지정 시 위키 기본 — primary 토큰은 두지 않음.
-    - 그 외 JSON (info.json 등): string | string[] | object (깊이 ≤5).
+    - 그 외 JSON (info.json 등): string | bool | string[] | object (깊이 ≤5).
     - 페인트: DesignSystem.key | HexColor(light= dark=) | .hex | HexColor.white | bare #222.
 
     11) ForEach (컬렉션 순회만)

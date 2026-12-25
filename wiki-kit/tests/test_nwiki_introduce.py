@@ -46,6 +46,22 @@ class IntroduceGoldenTest(unittest.TestCase):
         self.assertIn("{{{+1 '''김마리'''}}}", markup)
         self.assertNotIn("props.name", markup)
 
+    def test_comment_label(self) -> None:
+        from engine.nwiki.parser import parse_document
+        from engine.nwiki.render import render_document
+
+        plain = parse_document(
+            "<template><Text text=\"a\" /><Comment text=\"15학번\" /></template>\n"
+        )
+        self.assertIn("[* 15학번]", render_document(plain))
+
+        named = parse_document(
+            '<template><Text text="공연" />'
+            '<Comment text="첫 단독공연 설명." label="첫단독" />'
+            "</template>\n"
+        )
+        self.assertIn("[*첫단독 첫 단독공연 설명.]", render_document(named))
+
     def test_title_text_color(self) -> None:
         from engine.nwiki.parser import parse_document
         from engine.nwiki.render import render_document
@@ -106,6 +122,92 @@ class IntroduceGoldenTest(unittest.TestCase):
         )
         render_document(doc_list)
 
+    def test_text_font_family(self) -> None:
+        from engine.nwiki.errors import NwikiError
+        from engine.nwiki.parser import parse_document
+        from engine.nwiki.render import render_document
+        from engine.nwiki.validate import validate_document
+
+        mono = parse_document(
+            '<template><Text text="code" fontFamily=.monospace /></template>'
+        )
+        validate_document(mono)
+        out = render_document(mono)
+        self.assertIn('font-family: monospace', out)
+        self.assertIn("display: inline", out)
+        self.assertIn("code", out)
+
+        serif = parse_document(
+            '<template><Text text="본문" fontFamily=.serif '
+            'bgColor=#eee /></template>'
+        )
+        validate_document(serif)
+        out2 = render_document(serif)
+        self.assertIn("font-family: serif", out2)
+        self.assertIn("background:", out2)
+        # single inline wiki wrapper
+        self.assertEqual(out2.count("{{{#!wiki style="), 1)
+        self.assertIn("sans-serif", render_document(
+            parse_document(
+                '<template><Text text="a" fontFamily=.sansSerif /></template>'
+            )
+        ))
+
+        with self.assertRaises(NwikiError) as cm:
+            bad = parse_document(
+                '<template><Text text="x" fontFamily=.comicSans /></template>'
+            )
+            validate_document(bad)
+        self.assertIn("fontFamily", str(cm.exception))
+
+    def test_image_scale_object_fit(self) -> None:
+        from engine.nwiki.errors import NwikiError
+        from engine.nwiki.parser import parse_document
+        from engine.nwiki.render import render_document
+        from engine.nwiki.validate import validate_document
+
+        fit = parse_document(
+            '<template><Image fileName="a.png" width=LayoutLength(120) '
+            "height=LayoutLength(80) scale=.fit /></template>"
+        )
+        validate_document(fit)
+        out_fit = render_document(fit)
+        self.assertIn("width=120", out_fit)
+        self.assertIn("height=80", out_fit)
+        self.assertIn("object-fit=contain", out_fit)
+
+        fill = parse_document(
+            '<template><Image fileName="a.png" width=LayoutLength(120) '
+            "height=LayoutLength(80) scale=.fill /></template>"
+        )
+        validate_document(fill)
+        self.assertIn("object-fit=fill", render_document(fill))
+
+        with self.assertRaises(NwikiError) as cm:
+            bad = parse_document(
+                '<template><Image fileName="a.png" width=LayoutLength(120) '
+                "scale=.fit /></template>"
+            )
+            validate_document(bad)
+        self.assertIn("requires height", str(cm.exception))
+        self.assertIn("width is set", str(cm.exception))
+
+        with self.assertRaises(NwikiError) as cm_h:
+            bad_h = parse_document(
+                '<template><Image fileName="a.png" height=LayoutLength(80) '
+                "scale=.fit /></template>"
+            )
+            validate_document(bad_h)
+        self.assertIn("requires width", str(cm_h.exception))
+
+        with self.assertRaises(NwikiError) as cm2:
+            bad2 = parse_document(
+                '<template><Image fileName="a.png" width=LayoutLength(1) '
+                "height=LayoutLength(1) scale=.cover /></template>"
+            )
+            validate_document(bad2)
+        self.assertIn(".fit or .fill", str(cm2.exception))
+
     def test_box_image_shadow(self) -> None:
         from engine.nwiki.errors import NwikiError
         from engine.nwiki.parser import parse_document
@@ -156,7 +258,7 @@ class IntroduceGoldenTest(unittest.TestCase):
         td = Path(tempfile.mkdtemp())
         (td / "components").mkdir()
         (td / "components" / "ProfileTable.nwiki").write_text(
-            "props {\n  name: required\n}\n"
+            "props {\n  name: string\n}\n"
             "<template>\n"
             '  <Text text="${props.name}" color=HexColor(light="#fff") />\n'
             "</template>\n",
@@ -249,6 +351,51 @@ class IntroduceGoldenTest(unittest.TestCase):
             wb_out,
         )
         self.assertIn("발매", wb_out)
+
+    def test_text_line_height(self) -> None:
+        from engine.nwiki.parser import parse_document
+        from engine.nwiki.render import render_document
+
+        lh_only = parse_document(
+            """
+<template>
+  <Text text="본문" lineHeight=1.75 />
+</template>
+"""
+        )
+        out = render_document(lh_only)
+        self.assertIn(
+            '{{{#!wiki style="display: block; width: 100%; '
+            "font: 1em/1.75em math; font-family: revert; font-weight: inherit",
+            out,
+        )
+
+        combined = parse_document(
+            """
+<template>
+  <Text text="가사" alignment=.left wordBreak=.keepAll lineHeight=1.6
+    color=HexColor("#fff") />
+</template>
+"""
+        )
+        cout = render_document(combined)
+        self.assertIn("text-align: left", cout)
+        self.assertIn("word-break: keep-all", cout)
+        self.assertIn("font: 1em/1.6em math", cout)
+
+    def test_youtube_embed(self) -> None:
+        from engine.nwiki.parser import parse_document
+        from engine.nwiki.render import render_document
+
+        doc = parse_document(
+            """
+<template>
+  <YouTube url="https://www.youtube.com/watch?v=V4wE9zq-kSo" />
+</template>
+"""
+        )
+        out = render_document(doc)
+        self.assertIn("[youtube(V4wE9zq-kSo, width=100%)]", out)
 
     def test_text_bg_color_inline(self) -> None:
         from engine.nwiki.parser import parse_document
@@ -514,8 +661,11 @@ includeFrame(.disambiguation(
         )
         validate_document(doc)
         out = render_document(doc)
-        self.assertIn("> 앞\n[목차]\n[clearfix]\n== [[/음반 목록|음반]] ==", out)
-        self.assertIn("== [[https://example.com|외부]] ==", out)
+        self.assertIn("> 앞\n[목차]\n[clearfix]\n== [[/음반 목록|", out)
+        self.assertIn("font-weight: normal", out)
+        self.assertIn("\n음반}}]] ==", out)
+        self.assertIn("== [[https://example.com|", out)
+        self.assertIn("\n외부}}]] ==", out)
 
         both = parse_document(
             '<template><Heading title="x" toDocument="a" toExternal="b" /></template>'
@@ -556,6 +706,10 @@ includeFrame(.disambiguation(
             "\\./음반 목록",
         )
         self.assertEqual(resolve_to_document("음반 목록", None), "음반 목록")
+        self.assertEqual(
+            resolve_to_document("단국대학교/학부#s-3.10.3", None),
+            "단국대학교/학부#s-3.10.3",
+        )
 
         # nwiki string unescape: "\\./x" → value \./x → literal ./x
         esc = parse_document(
@@ -579,7 +733,9 @@ document("김마리(가수)")
         self.assertEqual(doc.document_name, "김마리(가수)")
         validate_document(doc)
         out = render_document(doc)
-        self.assertIn("== [[김마리(가수)/음반 목록|음반]] ==", out)
+        self.assertIn("== [[김마리(가수)/음반 목록|", out)
+        self.assertIn("font-weight: normal", out)
+        self.assertIn("음반", out)
         self.assertIn("[[김마리(가수)/응원법]]", out)
         self.assertIn("[[김마리(가수)/응원법|응원]]", out)
 
@@ -665,6 +821,73 @@ document("김마리(가수)/음반 목록")
         self.assertIn("> '''인용구'''", out)
         self.assertIn("> 첫 줄[br]둘째", out)
         self.assertIn("> [[가수|문서]] 본문", out)
+
+    def test_list_bullet_only_on_first_line(self) -> None:
+        from engine.nwiki.parser import parse_document
+        from engine.nwiki.render import render_document
+        from engine.nwiki.validate import validate_document
+
+        doc = parse_document(
+            """
+<template>
+  <List>
+    <ListItem>
+      <Text text="한 줄" />
+    </ListItem>
+    <ListItem>
+      <Box display=.inline>
+        <Text text="본문" />
+        <Link toDocument="곡" label="링크" />
+      </Box>
+    </ListItem>
+    <ListItem>
+      <Text text="상위" />
+      <List>
+        <ListItem>
+          <Text text="하위" />
+        </ListItem>
+      </List>
+    </ListItem>
+  </List>
+</template>
+"""
+        )
+        validate_document(doc)
+        out = render_document(doc)
+        self.assertIn(" · 한 줄", out)
+        self.assertIn(' · {{{#!wiki style="display: inline"', out)
+        self.assertIn("본문[[곡|링크]]", out)
+        self.assertIn("}}}", out)
+        # Continuations must not become extra bullets.
+        wiki_block = out[out.index(" · {{{#!wiki") : out.index("}}}") + 3]
+        self.assertEqual(wiki_block.count(" · "), 1)
+        self.assertIn(" · 상위\n  · 하위", out)
+
+    def test_heading_br_between_inline_boxes_is_blank_line(self) -> None:
+        from engine.nwiki.parser import parse_document
+        from engine.nwiki.render import render_document
+        from engine.nwiki.validate import validate_document
+
+        doc = parse_document(
+            """
+<template>
+  <Heading title="개요">
+    <Box display=.inline>
+      <Text text="A" />
+    </Box>
+    <br />
+    <Box display=.inline>
+      <Text text="B" />
+    </Box>
+  </Heading>
+</template>
+"""
+        )
+        validate_document(doc)
+        out = render_document(doc)
+        self.assertIn("== 개요 ==", out)
+        self.assertIn('}}}\n\n{{{#!wiki style="display: inline"', out)
+        self.assertNotIn("}}}\n[br]\n{{{#!wiki", out)
 
     def test_bold_text_leading_apostrophe(self) -> None:
         """Bold wraps with '''…''' even when text starts/ends with '."""
@@ -843,7 +1066,7 @@ document("김마리(가수)/음반 목록")
 
         comp = ROOT / "examples" / "_tmp_props_comp.nwiki"
         comp.write_text(
-            "props {\n  name: required\n}\n"
+            "props {\n  name: string\n}\n"
             "<template><Text text=\"${props.name}\" /></template>\n",
             encoding="utf-8",
         )
@@ -873,7 +1096,7 @@ document("김마리(가수)/음반 목록")
         resolve_document(standalone)
 
         bad = parse_document(
-            "props {\n  name: required\n}\n"
+            "props {\n  name: string\n}\n"
             '<template><Text text="${props.missing}" /></template>\n',
             path=str(comp),
         )
@@ -892,7 +1115,13 @@ document("김마리(가수)/음반 목록")
             root = Path(td)
             card = root / "AlbumCard.nwiki"
             card.write_text(
-                "props {\n  album: map\n}\n"
+                "props {\n"
+                "  album: {\n"
+                "    title: string,\n"
+                "    cover: string,\n"
+                "    tracks: [string],\n"
+                "  },\n"
+                "}\n"
                 "<template>\n"
                 '  <Text text="${props.album.cover}" />\n'
                 '  <Text text="${props.album.title}" />\n'
@@ -915,7 +1144,12 @@ document("김마리(가수)/음반 목록")
         from engine.nwiki.pipeline import build_nwiki
 
         src = (
-            "props {\n  album: map\n}\n"
+            "props {\n"
+            "  album: {\n"
+            "    title: string,\n"
+            "    cover: string,\n"
+            "  },\n"
+            "}\n"
             "<template>\n"
             '  <Text text="${props.album.title}" />\n'
             '  <Text text="${props.album.cover}" />\n'
@@ -923,13 +1157,41 @@ document("김마리(가수)/음반 목록")
             "stub {\n"
             "  album: {\n"
             '    title: "테스트 앨범",\n'
-            '    cover: "파일:cover.jpg"\n'
-            "  }\n"
+            '    cover: "파일:cover.jpg",\n'
+            "  },\n"
             "}\n"
         )
         doc = parse_document(src, path="AlbumCard.nwiki")
         self.assertEqual(doc.stub_data["album"]["title"], "테스트 앨범")
         self.assertEqual(doc.stub_data["album"]["cover"], "파일:cover.jpg")
+
+        comma_stub = (
+            "props { album: { title: string, cover: string } }\n"
+            "<template><Text text=\"x\" /></template>\n"
+            "stub {\n"
+            "  album: {\n"
+            '    section: "싱글",\n'
+            '    title: "기억을 안아주는 방법",\n'
+            '    cover: "",\n'
+            "  },\n"
+            "}\n"
+        )
+        doc2 = parse_document(comma_stub, path="AlbumCard.nwiki")
+        self.assertEqual(doc2.stub_data["album"]["section"], "싱글")
+        self.assertEqual(doc2.stub_data["album"]["title"], "기억을 안아주는 방법")
+
+        bad_stub = (
+            "props { album: { title: string, cover: string } }\n"
+            "<template><Text text=\"x\" /></template>\n"
+            "stub {\n"
+            "  album: {\n"
+            '    section: "싱글"\n'
+            '    title: "x",\n'
+            "  }\n"
+            "}\n"
+        )
+        with self.assertRaises(NwikiError):
+            parse_document(bad_stub, path="bad.nwiki")
 
         with tempfile.TemporaryDirectory() as td:
             card = Path(td) / "AlbumCard.nwiki"
@@ -943,7 +1205,11 @@ document("김마리(가수)/음반 목록")
         from engine.nwiki.resolve import resolve_document
 
         doc = parse_document(
-            "props {\n  album: map\n}\n"
+            "props {\n"
+            "  album: {\n"
+            "    title: string,\n"
+            "  },\n"
+            "}\n"
             "<template><Text text=\"x\" /></template>\n"
             'stub { missing: "nope" }\n',
             path="x.nwiki",
@@ -951,6 +1217,142 @@ document("김마리(가수)/음반 목록")
         with self.assertRaises(NwikiError) as ctx:
             resolve_document(doc)
         self.assertIn("unknown stub key", str(ctx.exception))
+
+    def test_props_shape_parse_and_stub_validation(self) -> None:
+        from engine.nwiki.parser import parse_document
+        from engine.nwiki.resolve import resolve_document
+
+        doc = parse_document(
+            "props {\n"
+            "  album: {\n"
+            "    title: string,\n"
+            "    tracks: [string],\n"
+            "  },\n"
+            "}\n"
+            "<template><Text text=\"x\" /></template>\n",
+            path="shape.nwiki",
+        )
+        album = doc.prop_decls["album"]
+        self.assertEqual(album.kind, "object")
+        self.assertIsNotNone(album.fields)
+        self.assertEqual(set(album.fields), {"title", "tracks"})
+        self.assertEqual(album.fields["title"].kind, "string")
+        self.assertEqual(album.fields["tracks"].kind, "list")
+
+        missing = parse_document(
+            "props {\n"
+            "  album: {\n"
+            "    title: string,\n"
+            "    cover: string,\n"
+            "  },\n"
+            "}\n"
+            "<template><Text text=\"x\" /></template>\n"
+            "stub {\n"
+            '  album: { title: "only" },\n'
+            "}\n",
+            path="missing.nwiki",
+        )
+        with self.assertRaises(NwikiError) as ctx:
+            resolve_document(missing)
+        self.assertIn("missing required field", str(ctx.exception))
+
+        unknown = parse_document(
+            "props {\n"
+            "  album: {\n"
+            "    title: string,\n"
+            "  },\n"
+            "}\n"
+            "<template><Text text=\"x\" /></template>\n"
+            "stub {\n"
+            '  album: { title: "ok", extra: "nope" },\n'
+            "}\n",
+            path="unknown.nwiki",
+        )
+        with self.assertRaises(NwikiError) as ctx2:
+            resolve_document(unknown)
+        self.assertIn("unknown field", str(ctx2.exception))
+
+
+    def test_optional_path_and_if_let(self) -> None:
+        from engine.nwiki.pipeline import build_nwiki
+        import tempfile
+        from pathlib import Path
+
+        src = (
+            "props {\n"
+            "  note: string?,\n"
+            "  title: string,\n"
+            "}\n"
+            "<template>\n"
+            '  <Text text=props.title />\n'
+            "  if let n = props.note {\n"
+            "    <Text text=n />\n"
+            "  } else {\n"
+            '    <Text text="없음" />\n'
+            "  }\n"
+            '  <Text text=props.note ?? "(기본)" />\n'
+            "</template>\n"
+            "stub {\n"
+            '  title: "T",\n'
+            '  note: "",\n'
+            "}\n"
+        )
+        with tempfile.TemporaryDirectory() as td:
+            page = Path(td) / "opt.nwiki"
+            page.write_text(src, encoding="utf-8")
+            out = build_nwiki(page)
+            self.assertIn("T", out)
+            self.assertIn("없음", out)
+            self.assertIn("(기본)", out)
+
+        src2 = (
+            "props {\n"
+            "  note: string?,\n"
+            "  title: string,\n"
+            "}\n"
+            "<template>\n"
+            "  <Text text=props.note? />\n"
+            '  <Text text=props.title />\n'
+            "</template>\n"
+            "stub {\n"
+            '  title: "Only",\n'
+            "}\n"
+        )
+        with tempfile.TemporaryDirectory() as td:
+            page = Path(td) / "omit.nwiki"
+            page.write_text(src2, encoding="utf-8")
+            out = build_nwiki(page)
+            self.assertIn("Only", out)
+
+    def test_if_let_bool_flag(self) -> None:
+        from engine.nwiki.pipeline import build_nwiki
+        import tempfile
+        from pathlib import Path
+
+        src = (
+            "props {\n"
+            "  on: bool,\n"
+            "  off: bool,\n"
+            "}\n"
+            "<template>\n"
+            "  if let _ = props.on {\n"
+            '    <Text text="ON" />\n'
+            "  }\n"
+            "  if let _ = props.off {\n"
+            '    <Text text="OFF" />\n'
+            "  }\n"
+            "</template>\n"
+            "stub {\n"
+            "  on: true,\n"
+            "  off: false,\n"
+            "}\n"
+        )
+        with tempfile.TemporaryDirectory() as td:
+            page = Path(td) / "flags.nwiki"
+            page.write_text(src, encoding="utf-8")
+            out = build_nwiki(page)
+            self.assertIn("ON", out)
+            self.assertNotIn("OFF", out)
 
     def test_kimmarie_frame_json_in_script(self) -> None:
         frame = (
@@ -1182,24 +1584,16 @@ document("김마리(가수)/음반 목록")
                 ),
                 encoding="utf-8",
             )
-            (root / "AlbumGroups.nwiki").write_text(
-                "props {\n  albumList: map\n}\n"
+            page = root / "page.nwiki"
+            page.write_text(
+                'import Info from "./data/info.json"\n'
                 "<template>\n"
-                "  <ForEach in=props.albumList key=section value=albums>\n"
+                "  <ForEach in=Info.albumList key=section value=albums>\n"
                 '    <Text text="${section}" weight=.bold />\n'
                 "    <ForEach in=albums key=i value=title>\n"
                 '      <Text text="${title}" />\n'
                 "    </ForEach>\n"
                 "  </ForEach>\n"
-                "</template>\n",
-                encoding="utf-8",
-            )
-            page = root / "page.nwiki"
-            page.write_text(
-                'import Info from "./data/info.json"\n'
-                'import AlbumGroups from "./AlbumGroups.nwiki"\n'
-                "<template>\n"
-                "  <AlbumGroups albumList=Info.albumList />\n"
                 "</template>\n",
                 encoding="utf-8",
             )
@@ -1241,8 +1635,25 @@ document("김마리(가수)/음반 목록")
                 json.dumps(albums, ensure_ascii=False),
                 encoding="utf-8",
             )
+            (root / "types.nwiki").write_text(
+                "type Track {\n"
+                "  no: string,\n"
+                "  name: string,\n"
+                "}\n"
+                "type Album {\n"
+                "  title: string,\n"
+                "  released: string,\n"
+                "  tracks: [Track],\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            (root / "nwiki.json").write_text(
+                '{"title":"test"}', encoding="utf-8"
+            )
             (root / "AlbumCard.nwiki").write_text(
-                "props {\n  album: map\n}\n"
+                "props {\n"
+                "  album: Album,\n"
+                "}\n"
                 "<template>\n"
                 '  <Text text="${props.album.title}" weight=.bold />\n'
                 '  <Text text="${props.album.released}" />\n'
@@ -1254,7 +1665,7 @@ document("김마리(가수)/음반 목록")
             )
             page = root / "page.nwiki"
             page.write_text(
-                'import Albums from "./data/album-list.json"\n'
+                'import Albums from "./data/album-list.json" values=Album\n'
                 'import AlbumCard from "./AlbumCard.nwiki"\n'
                 "<template>\n"
                 "  <ForEach in=Albums key=id value=album>\n"
@@ -1377,6 +1788,38 @@ document("김마리(가수)/음반 목록")
         out = render_document(doc)
         self.assertIn("||<:>", out)
 
+    def test_table_rowspan_continuation_row(self) -> None:
+        from engine.nwiki.parser import parse_document
+        from engine.nwiki.render import render_document
+
+        doc = parse_document(
+            "<template>\n"
+            "  <Table>\n"
+            "    <TableRow>\n"
+            "      <TableColumn rowSpan=2>\n"
+            '        <Text text="L" />\n'
+            "      </TableColumn>\n"
+            "      <TableColumn>\n"
+            '        <Text text="R1" />\n'
+            "      </TableColumn>\n"
+            "    </TableRow>\n"
+            "    <TableRow>\n"
+            "      <TableColumn>\n"
+            '        <Text text="R2" />\n'
+            "      </TableColumn>\n"
+            "    </TableRow>\n"
+            "  </Table>\n"
+            "</template>\n"
+        )
+        out = render_document(doc)
+        lines = [ln for ln in out.splitlines() if ln.startswith("||")]
+        self.assertEqual(len(lines), 2)
+        self.assertIn("<|2>", lines[0])
+        self.assertIn("L", lines[0])
+        self.assertIn("R1", lines[0])
+        self.assertIn("R2", lines[1])
+        self.assertNotIn("|| ||", lines[1])
+
     def test_grid_row_major_and_capacity(self) -> None:
         from engine.nwiki.parser import parse_document
         from engine.nwiki.render import render_document
@@ -1460,6 +1903,36 @@ document("김마리(가수)/음반 목록")
         with self.assertRaises(NwikiError) as ctx:
             validate_document(over)
         self.assertIn("capacity", str(ctx.exception))
+
+
+class TypesMarkTest(unittest.TestCase):
+    def test_types_mark_without_template(self) -> None:
+        from engine.nwiki.parser import parse_document
+
+        src = (
+            "<types />\n"
+            "type Foo {\n"
+            "  name: string,\n"
+            "}\n"
+        )
+        doc = parse_document(src)
+        self.assertTrue(doc.types_only)
+        self.assertEqual(doc.template, [])
+        self.assertIn("Foo", doc.type_decls)
+
+    def test_missing_template_without_types_mark(self) -> None:
+        from engine.nwiki.parser import parse_document
+
+        with self.assertRaises(NwikiError) as ctx:
+            parse_document("type Foo {\n  name: string,\n}\n")
+        self.assertIn("template", str(ctx.exception).lower())
+
+    def test_parse_types_file_unchanged(self) -> None:
+        from engine.nwiki.parser import parse_types_file
+
+        decls = parse_types_file(ROOT / "examples" / "types.nwiki")
+        self.assertIn("Track", decls)
+        self.assertIn("Album", decls)
 
 
 if __name__ == "__main__":
